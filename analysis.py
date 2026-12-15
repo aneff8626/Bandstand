@@ -116,12 +116,30 @@ def summarize(waves):
 def spectrum(x):
     x=np.asarray(x); n=len(x); w=np.hanning(n)
     p=np.abs(np.fft.rfft((x-x.mean(0))*w[:,None],axis=0))**2/(FS*np.sum(w*w))
-    p[1:-1]*=2
+    # Odd-length FFTs have no Nyquist bin: their final positive bin doubles too.
+    p[1:-1 if n % 2 == 0 else None]*=2
     return np.fft.rfftfreq(n,1/FS),p
 
+def band_weights(frequencies, band):
+    """Hz of each equally spaced PSD bin inside a band (partial edge bins).
+
+    A single-frequency selection reports the nearest bin's power, not density.
+    Shared by live band power, spectral results and CSV exports.
+    """
+    f=np.asarray(frequencies,dtype=float); low,high=map(float,band)
+    if f.ndim!=1 or len(f)<2 or not np.isfinite(f).all():
+        raise ValueError('At least two finite frequency bins required')
+    df=f[1]-f[0]
+    if df<=0 or not np.allclose(np.diff(f),df) or not np.isfinite([low,high]).all() or low>high:
+        raise ValueError('Ordered band and equally spaced increasing frequencies required')
+    weights=np.maximum(0.,np.minimum(f+df/2,high)-np.maximum(f-df/2,low))
+    if low==high and f[0]-df/2<=low<=f[-1]+df/2:
+        weights[int(np.argmin(abs(f-low)))]=df
+    return weights
+
 def bandpower(x,band=(8,13)):
-    f,p=spectrum(x); sel=(f>=band[0])&(f<=band[1])
-    return np.sum(p[sel],axis=0)*(f[1]-f[0])
+    f,p=spectrum(x)
+    return np.sum(p*band_weights(f,band)[:,None],axis=0)
 
 def time_frequency(x,times):
     # 1 second Hann windows, 125 ms hops. No baseline normalization hidden.

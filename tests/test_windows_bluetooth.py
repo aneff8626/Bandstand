@@ -32,7 +32,7 @@ class BluetoothTests(unittest.TestCase):
     subscribed.append(uuid);callback(None,bytes([0,1])+bytes([128,8,0])*6)
   with patch.dict('sys.modules',{'bleak':SimpleNamespace(BleakScanner=Scanner,BleakClient=Client)}):asyncio.run(transport.run())
   self.assertEqual([p['channel'] for p in packets],['TP9','AF7','AF8','TP10'])
-  self.assertEqual(len(subscribed),4);self.assertEqual(writes,[b'\x02h\n',b'\x04p21\n',b'\x02d\n',b'\x02h\n'])
+  self.assertEqual(subscribed[-1],BASE.format('000b'));self.assertEqual(len(subscribed),5);self.assertEqual(writes,[b'\x02h\n',b'\x04p21\n',b'\x02d\n',b'\x02h\n'])
  def test_missing_device_reports_actionable_error(self):
   transport,_=self.transport()
   class Scanner:

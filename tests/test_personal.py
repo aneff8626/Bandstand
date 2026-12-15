@@ -24,7 +24,7 @@ class PersonalTests(unittest.TestCase):
    self.assertEqual(p.connected(),{'enabled':False});self.assertEqual(len(p.history()),1)
  def test_reset_pipeline_missing_channel_and_recovery(self):
   with tempfile.TemporaryDirectory() as tmp,patch('personal.time.time',return_value=1000):
-   p=PersonalActivities(tmp);e=SimpleNamespace(times=[1000],typing=SimpleNamespace(running=False),developer=SimpleNamespace(current=None),session=None,source='simulation')
+   p=PersonalActivities(tmp);e=SimpleNamespace(times=[1000],typing=SimpleNamespace(running=False),developer=SimpleNamespace(current=None),session=None,source='live')
    p.request('start',{'kind':'reset'},e)
    rng=np.random.default_rng(12)
    for second in range(2,226,2):
@@ -40,7 +40,7 @@ class PersonalTests(unittest.TestCase):
  def test_questionnaire_records_eeg_and_events(self):
   import gzip,json
   with tempfile.TemporaryDirectory() as tmp,patch('personal.time.time',return_value=1000):
-   p=PersonalActivities(tmp);e=SimpleNamespace(times=[],typing=SimpleNamespace(running=False),developer=SimpleNamespace(current=None),session=None,source='simulation')
+   p=PersonalActivities(tmp);e=SimpleNamespace(times=[],typing=SimpleNamespace(running=False),developer=SimpleNamespace(current=None),session=None,source='live')
    with self.assertRaises(ValueError):p.request('start',{'kind':'extraversion'},e)
    e.times=[1000];p.request('start',{'kind':'extraversion'},e)
    p.record_raw([1000],[[1,2,3,4]])

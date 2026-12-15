@@ -2,11 +2,15 @@
 
 ## Download and install
 
-**[Download current app: build 600 for macOS (Apple Silicon, macOS 14+)](https://github.com/aneff8626/Bandstand/releases/tag/v0.3.0-build600)**
+**[Download the latest Bandstand alpha for Mac](https://andneff.com/bandstand/download)** (Apple Silicon, macOS 14+)
 
-Download the app ZIP under Assets (not Source code), unzip, and drag **Bandstand.app** into **Applications**. No terminal or agent is needed for ordinary use. Build 34 is Developer ID signed, but **not notarized**: Apple's saved credentials need renewal, so macOS may block first launch. The [older notarized build 17](https://github.com/aneff8626/Bandstand/releases/tag/v0.3.0-alpha.13) remains available but lacks recent changes.
+Unzip the download, drag **Bandstand.app** to **Applications** and open it there. For future updates, choose **Bandstand → Check for Updates…**. You choose when to install. [Release notes and checksums](https://github.com/aneff8626/Bandstand/releases/latest)
 
-**No headset?** Continue without an account, then select **Try synthetic EEG** on Headset. Choose an activity, configure it, and run it. Simulated recordings are labeled; in Results, include **Test sessions** or select all recording qualities to find them. Synthetic results demonstrate the interface, not actual brain measurements or validated personality predictions. **Use headset** leaves simulation mode. Some tasks require imported stimuli; typing capture additionally requires macOS permissions.
+**No headset?** Select **Try synthetic EEG** on Headset. Synthetic recordings demonstrate the interface and stay separate from real sessions. Experimental predictions are for exploration only.
+
+## How the analyses work
+
+Bandstand uses Python and NumPy for its EEG processing. The source includes [spectrum and band power calculations](analysis.py), [event-related wavelet power](ersp.py), [P300 decoding](speller.py) and [flash randomization](speller_randomization.py). See the [spectral notes](docs/spectral-statistics.md) and [speller analysis](docs/p300-speller.md) for assumptions and limits. The numerical tests use SciPy as an independent reference. Install SciPy 1.13 or later alongside the development requirements to run the full test suite.
 
 ## Windows preview
 

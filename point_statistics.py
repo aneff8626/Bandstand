@@ -2,6 +2,7 @@
 import numpy as np
 from analysis import compare, CHANNELS
 from spectral_inference import compare_periods
+from speller_statistics import paired_waves, paired_compare
 
 
 def adjust_pvalues(values, method='holm'):
@@ -62,6 +63,8 @@ def point_statistics(trials, session, low, high, first=0, second=1, correction='
                         wave=np.asarray(r.get('wave',[]),dtype=float)
                         if len(wave)==len(grid) and np.isfinite(wave).all() and np.allclose(np.asarray(t['times'])*1000,grid):waves.append(wave)
                 groups.append(waves)
+        if session.get('protocol')=='speller':
+            groups=paired_waves(trials,ch,first,second)
         points=[]
         for k in indices:
             if spectral:
@@ -69,7 +72,7 @@ def point_statistics(trials, session, low, high, first=0, second=1, correction='
                 stat=compare_periods(a,b);values=[np.concatenate(g) if g else np.array([]) for g in (a,b)]
             else:
                 values=[np.asarray([w[k] for w in group]) for group in groups]
-                stat=compare(*values,minimum=3)
+                stat=paired_compare(*values) if session.get('protocol')=='speller' else compare(*values,minimum=3)
             means=[float(v.mean()) if len(v) else None for v in values]
             point=dict(x=float(grid[k]),n=[len(v) for v in values],means=means,difference=means[0]-means[1] if None not in means else None,ready=stat['ready'],reason=stat.get('reason'),p=stat.get('p'),adjusted_p=None,significant=False)
             points.append(point)
@@ -80,7 +83,7 @@ def point_statistics(trials, session, low, high, first=0, second=1, correction='
         if point['ready']:point.update(adjusted_p=q,significant=q<.05)
     if full_family:
         for channel in channels.values():channel['points']=[p for k,p in enumerate(channel['points']) if k in selected_indices]
-    return dict(full_family=full_family,trial_count=len(trials),mode=mode,correction=correction,alpha=.05,conditions=[conditions[first],conditions[second]],channels=channels,family_size=len(family),ready_count=sum(p['ready'] for p in tested),range=[low,high],single=single,unit='Hz' if spectral else 'ms',method='Moving-block bootstrap of non-overlapping 2 s log PSD' if spectral else 'Two-sided Welch test across accepted trials',calibration=session.get('protocol')=='speller',scope=('Full recorded domain' if full_family else 'Selected points')+' × all recorded electrodes, for this condition pair. Unavailable tests count as p=1. Exploratory within-session inference; not corrected for repeated looks or other condition pairs.')
+    return dict(full_family=full_family,trial_count=len(trials),mode=mode,correction=correction,alpha=.05,conditions=[conditions[first],conditions[second]],channels=channels,family_size=len(family),ready_count=sum(p['ready'] for p in tested),range=[low,high],single=single,unit='Hz' if spectral else 'ms',method='Moving-block bootstrap of non-overlapping 2 s log PSD' if spectral else 'Paired t-test across calibration-letter means' if session.get('protocol')=='speller' else 'Two-sided Welch test across accepted trials',calibration=session.get('protocol')=='speller',scope=('Full recorded domain' if full_family else 'Selected points')+' × all recorded electrodes, for this condition pair. Unavailable tests count as p=1. Exploratory within-session inference; not corrected for repeated looks or other condition pairs.')
 
 
 def time_frequency_statistics(trials, session, first=0, second=1, correction='holm'):
@@ -125,9 +128,92 @@ def request_point_statistics(engine, path):
     url=urlsplit(path);args=parse_qs(url.query)
     get=lambda key,default:args.get(key,[default])[0]
     view=engine.saved_view(url.path.rsplit('/',1)[1])
+    if get('domain','points')=='voltage':
+        with view.lock:
+            rows=list(view.trials)
+            session=dict(view.session)
+        return saved_voltage_statistics(rows,session,get)
     with view.lock:
         view.analysis()
         trials=copy.deepcopy(view.trials);session=copy.deepcopy(view.session)
     if get('domain','points')=='map':
         return time_frequency_statistics(trials,session,get('first',0),get('second',1),get('correction','holm'))
     return point_statistics(trials,session,get('low',0),get('high',800),get('first',0),get('second',1),get('correction','holm'),get('single','false')=='true',get('full','true')=='true')
+
+
+def voltage_statistics(times, layout, labels, low, high, paired=False, baseline=False, scan=True):
+    """Selected means are exploratory. The pointwise family never depends on that selection."""
+    axis = np.asarray(times, float)
+    low, high = sorted((float(low), float(high)))
+    if (axis.ndim != 1 or not len(axis) or not np.isfinite(axis).all()
+            or not np.isfinite([low, high]).all() or np.any(np.diff(axis) <= 0)):
+        raise ValueError('No valid voltage time axis.')
+    start, end = [int(np.argmin(abs(axis - v))) for v in (low, high)]
+    out = {}
+    family = []
+    for channel, groups in layout.items():
+        arrays = []
+        for group in groups:
+            rows = np.asarray(group, float).reshape(-1, len(axis))
+            if not np.isfinite(rows).all():
+                raise ValueError('Non-finite accepted voltage data.')
+            arrays.append(rows)
+        if baseline:
+            # Each artifact epoch already has its own pre-cue mean removed.
+            arrays.append(np.zeros_like(arrays[0]))
+        a, b = arrays
+        if paired and len(a) != len(b):
+            raise ValueError('Incomplete matched observations.')
+        def test(left, right):
+            if min(len(left),len(right)) < 3:
+                return dict(ready=False,reason='At least 3 usable '+('repetitions' if baseline else 'paired calibration letters' if paired else 'trials per condition')+' required')
+            return paired_compare(left,right) if paired else compare(left,right,minimum=3)
+        values = [v[:,start:end+1].mean(1) for v in arrays]
+        stats = test(*values)
+        out[channel] = dict(n=[len(v) for v in arrays], values=[v.tolist() for v in values], stats=stats)
+        if scan:
+            family.extend(test(x,y).get('p') for x,y in zip(a.T,b.T))
+    if scan:
+        # Unavailable coordinates retain a place in the correction family.
+        q = adjust_pvalues([p if p is not None else 1. for p in family], 'bh')
+        for i, item in enumerate(out.values()):
+            sl = slice(i*len(axis),(i+1)*len(axis))
+            raw = family[sl]
+            item['tested'] = sum(p is not None for p in raw)
+            item['bh'] = [j for j,p in enumerate(q[sl]) if p < .05]
+            item['none'] = [j for j,p in enumerate(raw) if p is not None and p < .05]
+    method = ('One-sample t-test against each repetition’s pre-cue baseline' if baseline else
+              'Paired t-test across calibration letters' if paired else 'Welch t-test across accepted trials')
+    return dict(channels=out, labels=labels, baseline=baseline, method=method,
+                interval=[float(axis[start]),float(axis[end])],family_size=len(axis)*len(layout))
+
+
+def saved_voltage_statistics(trials, session, get):
+    if session.get('mode') != 'erp' or session.get('running'):
+        raise ValueError('Select a saved event-related session.')
+    paired = session.get('protocol') == 'speller'
+    first, second = int(get('first',0)), int(get('second',1))
+    conditions = session['conditions']
+    if not (0 <= first < len(conditions) and 0 <= second < len(conditions) and first != second):
+        raise ValueError('Choose two different conditions.')
+    rows = [t for t in trials if not paired or t.get('speller',{}).get('phase') == 'calibration']
+    if not rows:
+        raise ValueError('No saved epochs.')
+    axis = rows[0]['times']
+    if any(t['times'] != axis for t in rows):
+        raise ValueError('Epoch time axes do not match.')
+    layout = {}
+    for ch in session['channels']:
+        if paired:
+            layout[ch] = paired_waves(rows, ch, first, second)
+        else:
+            layout[ch] = [[v['wave'] for t in rows if t['condition_index']==condition
+                          for v in [t.get('channel_trials',{}).get(ch,{})] if v.get('accepted')]
+                          for condition in (first,second)]
+    scan = get('scan','1')=='1'
+    result = voltage_statistics(axis,layout,[conditions[first],conditions[second]],
+                                get('low',.3),get('high',.5),paired=paired,scan=scan)
+    if paired and get('test','paired')=='schedule':
+        from speller_randomization import schedule_statistics
+        return schedule_statistics(rows,session,result,first,second,scan,adjust_pvalues)
+    return result

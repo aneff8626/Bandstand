@@ -1,3 +1,4 @@
+from preview_storage import preview_root
 """Local personal activities. No upload transport or text-based trait classifier."""
 import json, os, time, uuid, random, gzip
 from pathlib import Path
@@ -70,7 +71,12 @@ class PersonalActivities:
    r=json.loads(active.read_text())
    if r.get('running'):
     self.current=r;self.finish('Interrupted when app closed')
+ def recording_root(self,record):
+  if record.get('source')!='simulation':return self.root
+  root=preview_root(self.root.parent)/'personal';root.mkdir(mode=0o700,parents=True,exist_ok=True);return root
  def write(self,path,value):
+  record=value if isinstance(value,dict) and value.get('source') else self.current if path.name=='active.json' and self.current else {}
+  if record.get('source')=='simulation':path=self.recording_root(record)/path.name
   temp=path.with_suffix('.tmp');temp.write_text(json.dumps(value,allow_nan=False));temp.chmod(0o600);os.replace(temp,path)
  def preferences(self):
   p=self.root/'preferences.json';return json.loads(p.read_text()) if p.exists() else dict(personalize=False,research_interest=False,version='personal-v1')
@@ -83,19 +89,26 @@ class PersonalActivities:
   return dict(enabled=True,questionnaires=sum('scores' in r for r in history),eeg_sessions=sum('summary' in r for r in history),writing_sessions=sum(p.is_dir() for p in typing.iterdir()) if typing.exists() else 0,model_status='No validated cross-activity personality predictor is available. These records are available for future local personalization.')
  def history(self):
   result=[]
-  for p in sorted(self.root.glob('record-*.json'),reverse=True):
+  scratch=preview_root(self.root.parent,create=False)
+  paths=list(self.root.glob('record-*.json'))+(list((scratch/'personal').glob('record-*.json')) if scratch else [])
+  for p in sorted(paths,reverse=True):
    r=json.loads(p.read_text())
-   if r.get('kind') in ('big5','enneagram'):
+   if r.get('kind') in ('big5','enneagram','extraversion'):
     groups={}
     for item,value in zip(r.get('questionnaire_items') or questionnaire(r['kind']),r.get('answers',[])):
      if isinstance(value,(int,float)):groups.setdefault(item['domain'],[]).append(6-value if item['reverse'] else value)
     r['survey_spread']={k:float(np.std(v,ddof=1)) if len(v)>1 else None for k,v in groups.items()}
+    from analysis import t_critical
+    # Exploratory item-mean intervals, not validated uncertainty about a latent trait.
+    r['survey_intervals']={k:[max(1.,float(np.mean(v))-t_critical(len(v)-1)*float(np.std(v,ddof=1))/np.sqrt(len(v))),min(5.,float(np.mean(v))+t_critical(len(v)-1)*float(np.std(v,ddof=1))/np.sqrt(len(v)))] for k,v in groups.items() if len(v)>=3}
    answered=[e for e in r.get('answer_events',[]) if e.get('value') is not None]
    opened={};latencies=[]
    for e in r.get('answer_events',[]):
     if e.get('value') is None:opened[e.get('index')]=e['time']
     elif e.get('index') in opened:latencies.append(max(0,e['time']-opened.pop(e['index'])))
    r['quality_metrics']=dict(usable=len([c for c in r.get('clips',[]) if c.get('power')]),total=len(r.get('clips',[])),answers=sum(v is not None for v in r.get('answers',[])),median_answer_seconds=float(np.median(latencies)) if latencies else None)
+   from personal_completion import personal_completion
+   r['completion']=personal_completion(r)
    result.append({k:v for k,v in r.items() if k not in ('answers','clips','answer_events')})
   return result
 
@@ -104,7 +117,7 @@ class PersonalActivities:
   clips=r.get('clips',[])
   if clips and not any(c.get('spectra') for c in clips):
    filename=r.get('raw_eeg_file','')
-   path=self.root/Path(filename).name
+   path=self.recording_root(r)/Path(filename).name
    if filename and path.is_file():
     from analysis import Filters
     times=[];rows=[]
@@ -143,13 +156,7 @@ class PersonalActivities:
    for path in (self.root.parent/'typing').glob('*/session.json'):
     record=json.loads(path.read_text())
     if record.get('ended'):
-     words=usable=0;trials=path.parent/'trials.jsonl'
-     if trials.exists():
-      for line in trials.open():
-       try:
-        trial=json.loads(line);words+=1;usable+=bool(trial.get('accepted',{}).get('context'))
-       except (ValueError,TypeError):continue
-     writing.append({**{k:record.get(k) for k in ('id','started','ended','source','capture')},'session_metrics':{'words':words,'usable_words':usable}})
+     writing.append({k:record.get(k) for k in ('id','started','ended','source','capture')})
    return {'subjects':subjects,'writing':writing}
   if action in ('context','context-link'):
 
@@ -229,7 +236,7 @@ class PersonalActivities:
  def record_raw(self,times,values):
   if not self.current:return
   name=self.current['id']+'-eeg.jsonl.gz';self.current['raw_eeg_file']=name
-  with gzip.open(self.root/name,'at') as f:
+  with gzip.open(self.recording_root(self.current)/name,'at') as f:
    for t,row in zip(times,values):
     f.write(json.dumps({'time':float(t),'uv':[float(v) if np.isfinite(v) else None for v in row]},allow_nan=False)+'\n')
  def ingest(self,times,raw,filtered):

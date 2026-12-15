@@ -1,0 +1,17 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const source=fs.readFileSync(__dirname+'/../web/speller.js','utf8');
+const context={};vm.createContext(context);vm.runInContext(source,context);
+const available=context.spellerInferenceAvailability;
+const weak={quality:{ready:false,total:12,auc:.54,correct:0}};
+const base={view:'voltage',calibrated:12,trained:weak,patternReport:weak};
+assert.equal(available(base).available,true,'weak accuracy must not block a fitted voltage decoder');
+assert.equal(available({...base,view:'pattern',trained:null}).available,true,'pattern inference must not depend on voltage fitting');
+assert.equal(available({...base,view:'pattern',patternTraining:true}).available,false,'never start with a fitting model');
+assert.equal(available({...base,view:'pattern',patternReport:{quality:{total:8}}}).available,false,'additional calibration must finish before pattern inference');
+assert.equal(available({...base,view:'pattern',calibrated:4,patternReport:{quality:{total:4}}}).available,false,'four-letter preview is not a completed calibration');
+let missing=available({...base,trained:null,fitError:'Not enough clean calibration EEG across letters.'});
+assert.equal(missing.available,false);assert.match(missing.reason,/Decoder evidence is available/);
+missing=available({...base,trained:null,patternReport:null});
+assert.equal(missing.available,false);assert.match(missing.reason,/No voltage decoder/);
+assert.equal(available({...base,calibrated:16}).available,false,'old voltage model must not stand in for a failed refit');
+console.log('Weak models permitted; unavailable, stale and still-fitting models explained; pattern independent of voltage.');

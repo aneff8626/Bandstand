@@ -45,6 +45,28 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     let updates = AppUpdates()
     var bluetooth:Bridge?
     var typingMonitor:TypingMonitor?
+    var writingRecording=false
+    var closingApplication=false
+    var writingAlertSound:NSSound?
+    func clearWritingAttention() { NSApp.dockTile.badgeLabel=nil;NSApp.dockTile.display() }
+    func observeWritingState(_ reply:[String:Any]) {
+        guard let result=reply["result"] as? [String:Any] else{return}
+        let typing=(result["typing"] as? [String:Any]) ?? result
+        guard let running=typing["running"] as? Bool,let session=typing["session"] as? [String:Any],session["capture"] is String else{return}
+        let wasRunning=writingRecording;writingRecording=running
+        if running {if !wasRunning {clearWritingAttention()};return}
+        guard wasRunning else{return}
+        typingMonitor?.stop()
+        let reason=session["stop_reason"] as? String ?? "Recording ended"
+        let planned=["Stopped by writer","Left the Run tab","Stopped from menu bar","Desktop closed","Save session & continue","New recording requested"]
+        if !planned.contains(reason) {alertWritingStopped()}
+    }
+    func alertWritingStopped() {
+        guard !closingApplication else{return}
+        NSApp.dockTile.badgeLabel="●";NSApp.dockTile.display()
+        if !NSApp.isActive {_ = NSApp.requestUserAttention(.informationalRequest)}
+        writingAlertSound=NSSound(named:NSSound.Name("Funk"));writingAlertSound?.volume=0.3;writingAlertSound?.play()
+    }
     let root:URL
     init(root:URL) {self.root=root}
     @objc func showAbout() {
@@ -73,8 +95,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let log=privateURL.appendingPathComponent("desktop.log");FileManager.default.createFile(atPath:log.path,contents:nil,attributes:[.posixPermissions:0o600]);process.standardError=try? FileHandle(forWritingTo:log)
         output.fileHandleForReading.readabilityHandler={ [weak self] handle in
             let data=handle.availableData;guard !data.isEmpty,let s=self else{return}
-            DispatchQueue.main.async {s.pending.append(data);while let range=s.pending.range(of:Data([10])) {let line=s.pending.subdata(in:0..<range.lowerBound);s.pending.removeSubrange(0..<range.upperBound);if let reply=(try? JSONSerialization.jsonObject(with:line)) as? [String:Any], s.updates.receive(reply) {continue};if let text=String(data:line,encoding:.utf8){s.web.evaluateJavaScript("window.museReceive(\(text))",completionHandler:nil)}}}
+            DispatchQueue.main.async {s.pending.append(data);while let range=s.pending.range(of:Data([10])) {let line=s.pending.subdata(in:0..<range.lowerBound);s.pending.removeSubrange(0..<range.upperBound);if let reply=(try? JSONSerialization.jsonObject(with:line)) as? [String:Any] {s.observeWritingState(reply);if s.updates.receive(reply) {continue}};if let text=String(data:line,encoding:.utf8){s.web.evaluateJavaScript("window.museReceive(\(text))",completionHandler:nil)}}}
         }
+        process.terminationHandler={ [weak self] _ in DispatchQueue.main.async {
+            guard let s=self,s.writingRecording,!s.closingApplication else{return}
+            s.writingRecording=false;s.typingMonitor?.stop();s.alertWritingStopped()
+            s.web.evaluateJavaScript("window.dispatchEvent(new Event('bandstand-writing-service-stopped'))",completionHandler:nil)
+        }}
         do {try process.run()} catch {let alert=NSAlert();alert.messageText="Bandstand could not start";alert.informativeText="The local analysis service is missing or could not launch. Reinstall the app or rebuild from source.";alert.runModal();NSApp.terminate(nil);return}
         updates.start(menu:appMenu,send:{ [weak self] body in self?.sendService(body) })
         let about=NSMenuItem(title:"About Bandstand",action:#selector(showAbout),keyEquivalent:"")
@@ -96,6 +123,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme == "muselab", let body=message.body as? [String:Any] else{return}
+        if body["path"] as? String == "writing/attention" {
+            if (body["body"] as? [String:Any])?["clear"] as? Bool == true {clearWritingAttention()}
+            let reply:[String:Any] = ["id":body["id"] ?? 0,"result":["ok":true]]
+            if let data=try? JSONSerialization.data(withJSONObject:reply),let text=String(data:data,encoding:.utf8){web.evaluateJavaScript("window.museReceive(\(text))",completionHandler:nil)}
+            return
+        }
         if let path=body["path"] as? String,path.hasPrefix("system_typing/") {
             let result:[String:Any]
             if path == "system_typing/request_access" {result=typingMonitor?.requestAccess() ?? ["available":false]}
@@ -135,7 +168,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     func webView(_ webView:WKWebView,createWebViewWith configuration:WKWebViewConfiguration,for navigationAction:WKNavigationAction,windowFeatures:WKWindowFeatures)->WKWebView? {if let url=navigationAction.request.url, ["http","https"].contains(url.scheme ?? ""){NSWorkspace.shared.open(url)};return nil}
     func webView(_ webView:WKWebView,runOpenPanelWith parameters:WKOpenPanelParameters,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping([URL]?)->Void){let panel=NSOpenPanel();panel.allowsMultipleSelection=parameters.allowsMultipleSelection;panel.canChooseDirectories=false;panel.beginSheetModal(for:window){response in completionHandler(response == .OK ? panel.urls:nil)}}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
-    func applicationWillTerminate(_ notification:Notification) {typingMonitor?.stop();try? input?.fileHandleForWriting.close();if process?.isRunning == true {let deadline=Date().addingTimeInterval(3);while process.isRunning && Date()<deadline {Thread.sleep(forTimeInterval:0.05)};if process.isRunning {process.terminate()}}}
+    func applicationWillTerminate(_ notification:Notification) {closingApplication=true;typingMonitor?.stop();try? input?.fileHandleForWriting.close();if process?.isRunning == true {let deadline=Date().addingTimeInterval(3);while process.isRunning && Date()<deadline {Thread.sleep(forTimeInterval:0.05)};if process.isRunning {process.terminate()}}}
 }
 @main
 struct MuseMain {

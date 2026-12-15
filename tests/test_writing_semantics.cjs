@@ -1,0 +1,17 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});vm.runInContext(fs.readFileSync('web/writing-semantics.js','utf8'),context);
+const classify=matches=>{context.matches=matches;return vm.runInContext('classifyWritingMatches(matches)',context)};
+let r=classify([{text:'I need to teach my class tomorrow',similarity:.6},{text:'My students have an assignment next week',similarity:.5}]);
+assert.equal(r.Topic[0].label,'Work & study');assert.equal(r.Perspective[0].label,'Self');assert.equal(r.Purpose[0].label,'Planning');
+assert.equal(classify([{text:'class work',similarity:.9}]).Topic.length,0);
+assert.equal(classify([{text:'class work',similarity:.9},{text:'class work',similarity:.9}]).Topic.length,0);
+assert.equal(classify([{text:'classic artwork',similarity:.8},{text:'classic artwork',similarity:.7}]).Topic.length,0);
+assert.equal(classify([{text:'class',similarity:-.4},{text:'student',similarity:-.2}]).Topic.length,0);
+assert.equal(classify([]).Topic.length,0);
+console.log('Semantic categories: multi-match support, token boundaries, duplicates and abstention passed.');
+r=classify([{text:'Prepare lecture slides for my class tomorrow',similarity:.7},{text:'Finish lesson slides for students next week',similarity:.6}]);
+assert.equal(r['Work / personal'][0].label,'Work');assert.equal(r['Work function'][0].label,'Lecture prep');assert.equal(r['Time focus'][0].label,'Future');
+r=classify([{text:'I am excited to see my family this weekend',similarity:.6},{text:'I love dinner with friends at home',similarity:.5}]);
+assert.equal(r['Work / personal'][0].label,'Personal');assert.equal(r.Emotion[0].label,'Enthusiasm');assert.equal(r['Work function'].length,0);
+assert.equal(classify([{text:'grading rubric',similarity:.7}])['Work function'].length,0);
+console.log('Work/personal, work function, temporal and emotional categories passed.');

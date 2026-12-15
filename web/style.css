@@ -237,7 +237,7 @@ body[data-journey-step=choose] #journeyAreas{display:flex!important}
 body[data-journey-step=choose]:not(.personal-view):not(.typing-view) #experimentParadigm,body[data-journey-step=setup]:not(.personal-view):not(.typing-view) #experimentParadigm{display:block!important}
 body[data-journey-step=choose].personal-view #personalSetup,body[data-journey-step=setup].personal-view #personalSetup,body[data-journey-step=run].personal-view #personalSetup{display:block!important}
 body[data-journey-step=setup].typing-view #writingParadigm,body[data-journey-step=run].typing-view #writingParadigm{display:block!important}
-body[data-journey-step=summary]:not(.results-browser):not(.writing-session-open).typing-view #writingResults,body[data-journey-step=summary]:not(.results-browser):not(.writing-session-open).personal-view #personalResults,body[data-journey-step=summary]:not(.results-browser):not(.writing-session-open):not(.typing-view):not(.personal-view) #experimentResults{display:block!important}
+body[data-journey-step=summary]:not(.results-browser):not(.writing-session-open):not(.artifact-session-open).typing-view #writingResults,body[data-journey-step=summary]:not(.results-browser):not(.writing-session-open):not(.artifact-session-open).personal-view #personalResults,body[data-journey-step=summary]:not(.results-browser):not(.writing-session-open):not(.artifact-session-open):not(.typing-view):not(.personal-view) #experimentResults{display:block!important}
 body[data-journey-step]:not([data-journey-step=summary]) main>details:not(.workspace-section){display:none!important}
 body[data-journey-step=choose] #participantSetup,body[data-journey-step=choose] .lab-tools{display:none!important}
 body.journey-theme .activity-step-nav{display:none!important}body.journey-theme .workspace-section>summary{pointer-events:none;list-style:none}body.journey-theme .workspace-section>summary::marker{content:''}
@@ -423,7 +423,7 @@ body[data-journey-step=summary].results-browser #experimentResults,body[data-jou
 .journey-theme #personalExercise{padding-top:120px}#personalExercise:has(.feedback-sound-controls) .personal-orb{width:150px;height:150px;margin:35px auto}#personalExercise details.personal-live-feedback{background:#192c3e;color:#e7eef5;border-color:#344b61}#personalExercise details.personal-live-feedback summary{cursor:pointer}.combined-metrics{width:100%;border-collapse:collapse;font-size:13px}.combined-metrics th,.combined-metrics td{padding:9px;border-bottom:1px solid #dce4eb;text-align:left}.combined-metrics td:not(:first-child){white-space:nowrap;font-variant-numeric:tabular-nums}
 
 /* One purpose per workflow step. */
-#writingRun{display:none}body[data-journey-step=run].typing-view #writingRun,body[data-journey-step=run].typing-view #writingResults{display:block!important}body[data-journey-step=run].typing-view #writingParadigm,body[data-journey-step=summary].typing-view #writingResults{display:none!important}body[data-journey-step=run].typing-view #writingResults>summary,body[data-journey-step=run].typing-view #writingResults>.result-navigation{display:none!important}body[data-journey-step=run] #participantSetup{display:none!important}#writingRun .writing-controls{margin:12px 0}#writingRun #writingEditor{width:100%}#writingModelSettings .model-options{display:flex;flex-wrap:wrap;gap:18px;align-items:end}#writingModelSettings .model-options label{flex:1;min-width:180px}#developerPanel>:not(.trainer-unavailable){display:none!important}#developerPanel .trainer-unavailable{font-size:18px;margin:24px}#stimulus.run-task-intro{font-size:clamp(24px,4vw,48px);line-height:1.35;animation:task-intro-in .45s ease-out}#stimulus.run-task-intro.fade-out{opacity:0;transition:opacity .35s ease-in}@keyframes task-intro-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){#stimulus.run-task-intro{animation:none}#stimulus.run-task-intro.fade-out{transition:none}}
+#writingRun{display:none}body[data-journey-step=run].typing-view #writingRun,body[data-journey-step=run].typing-view #writingResults{display:block!important}body[data-journey-step=run].typing-view #writingParadigm,body[data-journey-step=summary].typing-view #writingResults{display:none!important}body[data-journey-step=run].typing-view #writingResults>summary,body[data-journey-step=run].typing-view #writingResults>.result-navigation{display:none!important}body[data-journey-step=run] #participantSetup{display:none!important}#writingRun .writing-controls{margin:12px 0}#writingRun #writingEditor{width:100%}#writingModelSettings .model-options{display:flex;flex-wrap:wrap;gap:18px;align-items:end}#writingModelSettings .model-options label{flex:1;min-width:180px}#stimulus.run-task-intro{font-size:clamp(24px,4vw,48px);line-height:1.35;animation:task-intro-in .45s ease-out}#stimulus.run-task-intro.fade-out{opacity:0;transition:opacity .35s ease-in}@keyframes task-intro-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){#stimulus.run-task-intro{animation:none}#stimulus.run-task-intro.fade-out{transition:none}}
 
 body[data-journey-step=setup] .workspace-section>summary{display:none}#stageContact,#stageTrials,#readiness{display:none!important}#writingRun:has(#typingStop:disabled) #typingStop{display:none}#writingResults #typingStatus{display:block;margin-bottom:8px}
 
@@ -654,3 +654,861 @@ body.journey-theme #activityBranch:not(.activity-locked) #activityBranchName::be
 
 /* Keep the no-headset entry point available in the connection controls. */
 body.journey-theme #headsetSetup .connection #previewSource{display:inline-flex;align-items:center;padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px;white-space:nowrap;text-decoration:none}
+
+/* P300 phase interface */
+/* Task-only theme: removing speller-running restores the ordinary workspace. */
+body.speller-running[data-journey-step=run],
+body.speller-running[data-journey-step=run] main,
+body.speller-running[data-journey-step=run] #journeyHeader {
+  background:#0d1722;color:#edf3fa;
+}
+body.speller-running[data-journey-step=run] #journeyHeader {border-color:#2b3c4e}
+body.speller-running[data-journey-step=run] .journey-brand {color:#edf3fa}
+body.speller-running[data-journey-step=run] #journeySteps button,
+body.speller-running[data-journey-step=run] #journeyAccount button {
+  background:#1c2b3b;color:#dce8f3;border-color:#3a4b60;
+}
+body.speller-running[data-journey-step=run] #journeySteps button.active {
+  background:#4b3e7c;color:white;
+}
+body.speller-running[data-journey-step=run] #activityBranch {background:#201d36;color:#d7cafa}
+body.speller-running[data-journey-step=run] #spellerRun {color:#edf3fa}
+#spellerRun>header {flex-wrap:wrap;align-items:center;gap:12px}
+.speller-phases {display:flex;align-items:center;gap:12px;font-size:clamp(17px,2vw,24px);font-weight:650}
+.speller-phases>span {display:flex;align-items:center;gap:10px;padding:12px 20px;border:1px solid #405167;border-radius:999px;background:#172434;color:#a9b8c9}
+.speller-phases b {display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#2b3b50;font-size:18px}
+.speller-phases [aria-current=step] {background:#423664;border-color:#ab93df;color:white;box-shadow:0 0 0 2px #aa90db18}
+.speller-phases [aria-current=step] b {background:#b49ae5;color:#211735}
+.speller-phases i {font-style:normal;color:#8d9caf}
+#spellerRun .speller-source {color:#f0c969;flex:1;font-weight:650}
+#spellerRun .speller-end {background:#1c2b3b;color:#dce8f3;border-color:#3a4b60}
+#spellerRun .speller-grid {background:transparent;padding:10px 0}
+#spellerRun .speller-grid span {color:#a7b5c6}
+#spellerRun .speller-grid span.flash {background:#fff3b2;color:#142733}
+#spellerRun .speller-cue {font-size:clamp(21px,2.2vw,29px);line-height:1.3;margin:0 0 8px;color:#f2f6fc}
+#spellerRun .speller-cue.cue-nudge {color:#f1d987}
+#spellerRun .speller-cue-detail {color:#b8c6d6;margin:0 0 16px;min-height:1.5em}
+#spellerRun .speller-status {color:#bac9d9;min-height:1.5em;margin:12px 0}
+#spellerRun .speller-analysis {background:#f7f9fc;color:#243d45;border-radius:16px;padding:20px;align-self:start;min-width:0}
+#spellerRun .speller-analysis .muted {color:#65747b}
+#spellerRun .speller-decision {margin:16px 0 20px}
+#spellerRun .speller-warning {margin:0 0 10px;color:#c8dfd8;font-size:17px;font-weight:600;transform-origin:left center}
+#spellerRun .speller-warning.is-weak {color:#ff8e91}
+#spellerRun .speller-warning.warning-nudge {animation:speller-warning-nudge .55s ease-in-out 2}
+#spellerRun .speller-actions,.speller-inference-actions {display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+#spellerRun .speller-actions button,.speller-inference-actions button {background:#294b69;color:#f5f8fb;border-color:#67829c}
+#spellerRun .speller-actions .speller-add-link {background:none;border:0;padding:8px 0;color:#b9d5ff;text-decoration:underline;text-underline-offset:4px;box-shadow:none;font-weight:500}
+#spellerRun .speller-inferred {margin:12px 0 20px}
+#spellerRun .speller-output-label,#spellerRun .speller-evidence {color:#b8c6d6}
+#spellerRun .speller-output {color:#fff;font-size:28px;min-height:42px}
+#spellerRun [hidden] {display:none!important}
+@keyframes speller-warning-nudge {
+  0%,100% {transform:none}
+  25% {transform:translateX(-3px) scale(1.025)}
+  65% {transform:translateX(3px) scale(1.025)}
+}
+@media(prefers-reduced-motion:reduce) {
+  #spellerRun .speller-warning.warning-nudge {animation:none}
+}
+@media(max-width:750px) {
+  .speller-phases {gap:6px;font-size:17px}
+  .speller-phases>span {padding:10px 12px;gap:6px}
+  #spellerRun .speller-layout {gap:20px}
+}
+
+/* Override the global light-theme control colors inside the dark task. */
+#spellerRun .speller-phases [aria-current=step] {background:#423664!important;color:#fff!important}
+#spellerRun .speller-task button,#spellerRun .speller-end {background:#294b69!important;color:#f5f8fb!important;border-color:#67829c!important}
+#spellerRun .speller-task .speller-add-link {background:transparent!important;color:#b9d5ff!important;border:0!important;box-shadow:none!important}
+
+/* Calibration and inference belong to the red Recording step. */
+#spellerRun .speller-phases>span {background:#281b24!important;border-color:#72404a;color:#c69aa2!important}
+#spellerRun .speller-phases b {background:#59313e;color:#e6b9c1}
+#spellerRun .speller-phases [aria-current=step] {background:#9b2943!important;border-color:#ed8da0;color:#fff!important;box-shadow:0 0 0 2px #e46c8720}
+#spellerRun .speller-phases [aria-current=step] b {background:#f3b0be;color:#681c2f}
+#spellerRun .speller-phases i {color:#c47e8c}
+
+/* Compact headset settings, with a close handle on the plot/settings boundary. */
+body.journey-theme #headsetSetup>summary{display:none}
+body.journey-theme #headsetSetup{padding-top:0}
+body.journey-theme #headsetSetup>.connection{position:static;display:flex;justify-content:flex-end;margin:0 0 8px}
+.trace-and-settings{position:relative}
+.trace-and-settings.settings-open{column-gap:30px}
+#headsetDisplaySettings{padding:8px 10px}
+#headsetDisplaySettings h2{font-size:14px;margin:0 0 10px}
+#headsetDisplaySettings h3{font-size:12px;margin:12px 0 6px;padding:0;border:0}
+#headsetDisplaySettings .setting-switch{margin:8px 0;gap:7px;font-weight:400;font-size:12px}
+#headsetDisplaySettings .display-filter-controls{gap:6px}
+#headsetDisplaySettings .display-filter-controls label{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:400;margin:0}
+#headsetDisplaySettings .display-filter-controls input[type=number]{width:68px;margin-left:auto;padding:5px}
+#headsetDisplaySettings .display-filter-controls input[type=checkbox]{width:auto;margin:0}
+#displayFilterNote:empty{display:none}
+#headsetDisplaySettings .motion-help-link{border:0;padding:0;background:none;text-decoration:underline;text-underline-offset:3px;font-size:12px;font-weight:400;color:inherit;border-radius:0}
+#spectrumAdvanced{border:0;padding:0;margin-top:12px}
+#spectrumAdvanced>summary{font-size:12px;cursor:pointer;padding:5px 0}
+#spectrumOptions .spectrum-controls{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:8px 0}
+#spectrumOptions label{display:flex;justify-content:space-between;align-items:center;font-size:12px;gap:6px}
+#spectrumOptions select{padding:5px;max-width:155px}
+#spectrumOptions button:not(.info-dot){font-size:12px;padding:7px}
+.display-settings-collapse{position:absolute;right:calc(280px + 3px);top:50%;transform:translateY(-50%);width:25px;height:48px;padding:0!important;z-index:2;font-size:26px;border-radius:14px;background:#e8eff6;border:1px solid #cbd9e6;color:#315b7c;box-shadow:0 1px 4px #29455b15}
+@media(max-width:520px){.trace-and-settings.settings-open{column-gap:22px}.display-settings-collapse{right:162px;width:22px}#headsetDisplaySettings{padding:6px}#headsetDisplaySettings .display-filter-controls label{flex-wrap:wrap}#spectrumOptions label{flex-wrap:wrap}}
+
+/* Unified activity sections and calm, focused feedback. */
+#protocols>.paradigm-scope{justify-content:flex-end;grid-column:1/-1;margin:0 0 14px}
+#protocols{display:block}.brain-subsection{display:grid;grid-template-columns:40px minmax(0,1fr);gap:16px;margin:16px 0 28px;align-items:stretch}
+.brain-section-label{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center;align-self:stretch;margin:0;padding:14px 8px;border-radius:10px;background:#e3edf5;color:#345b7e;font-size:15px;letter-spacing:.04em}
+.brain-subsection[data-kind=erp] .brain-section-label{background:#ede7f5;color:#70568b}.brain-subsection .activity-list{min-width:0}
+.feedback-required{color:#a23446!important;border-color:#c97280!important;background:#fff0f2!important;animation:feedback-required-nudge 7s ease-in-out infinite}
+@keyframes feedback-required-nudge{0%,86%,100%{transform:none;box-shadow:none}89%,95%{transform:translateX(-2px);box-shadow:0 0 16px #b4384930}92%,98%{transform:translateX(2px)}}
+#feedbackBandSpectrum{cursor:ew-resize}.feedback-choice-status:empty{display:none}
+#personalExercise.training-exercise{background:#101f2d;color:#e7eef5;display:grid;grid-template-columns:minmax(220px,1fr) minmax(320px,1.2fr);grid-template-rows:auto auto 1fr auto auto;align-content:start;align-items:center;gap:20px 36px;padding:32px 5vw 110px}
+.training-exercise #personalLiveStatus,.training-exercise #trainingProgress{grid-column:1/-1;justify-self:center;width:min(720px,100%)}
+.training-exercise #trainingProgress{height:8px;accent-color:#bca4d8}.training-exercise #personalOrb{grid-column:1;grid-row:3;width:120px;height:120px;margin:70px auto}
+.training-exercise #personalFeedback{grid-column:1;grid-row:4;justify-self:center}.training-exercise .training-spectrum{grid-column:2;grid-row:3/5;color:#284354;background:#f7fafc;border:0;min-width:0}
+.training-exercise>button{grid-column:1/-1;justify-self:center}.training-spectrum canvas{width:100%}
+@media(max-width:760px){#personalExercise.training-exercise{display:flex;justify-content:flex-start}.training-exercise #personalOrb{width:85px;height:85px;margin:65px auto}.training-exercise .training-spectrum{max-width:650px}}
+@media(prefers-reduced-motion:reduce){.feedback-required{animation:none}}
+
+.artifact-action-tabs,.artifact-directions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.artifact-action-tabs button[aria-pressed=true],.artifact-directions button[aria-pressed=true]{background:#ebe3f4;border-color:#8e6ead;color:#68487f}
+#developerPanel #developerInstruction{max-width:800px;line-height:1.6}#developerPanel #developerCue{text-align:center;font-size:26px;min-height:40px;color:#75568d}
+#artifactLiveTrace{width:100%;max-height:240px}.artifact-explorer-plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.artifact-explorer-plots canvas{width:100%}.artifact-explorer-plots h3{font-size:16px;margin:18px 0 6px}
+#artifactExplorer{margin-top:24px}#artifactExplorer>summary{font-weight:600;cursor:pointer;padding:12px 0}#artifactExplorerNote{font-size:12px;color:var(--muted);line-height:1.5}
+#artifactHistory{margin:12px 0;max-width:100%}.gaze-targets .cue-active{color:#ac4565!important;text-shadow:0 0 15px #cf759177}.gaze-targets{max-width:380px;font-size:28px}
+@media(max-width:680px){.artifact-explorer-plots{grid-template-columns:1fr}}
+
+/* Writing decoder: compact headings and presentation-only privacy. */
+.writing-recording-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.writing-recording-heading h2{font-size:20px;margin:12px 0}.writing-recording-heading button{font-size:13px;padding:8px 14px}
+#writingRun .writing-session{padding:14px 0;border-bottom:1px solid var(--line)}.writing-session h3{font-size:15px;margin:0 0 8px}#writingSessionMetrics{font-variant-numeric:tabular-nums;font-size:14px}.writing-session .capture-preview{font-size:13px;margin:8px 0}
+#writingAnalysis .writing-layout{display:flex;flex-direction:column;gap:18px}#writingAnalysis .prediction-panel{background:transparent;border:0;padding:18px 0}#writingAnalysis .prediction-panel>.eyebrow{font-size:20px;text-transform:none;letter-spacing:0;color:var(--ink);font-weight:600}
+.writing-semantic-ranks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:20px 0}.writing-semantic-ranks h3{font-size:14px;margin:0 0 12px;color:#65788d}.semantic-rank{font-size:13px;opacity:.5;margin:9px 0}.semantic-rank.leading{font-size:18px;font-weight:600;opacity:1;color:#64538b}.semantic-support{display:block;height:4px;margin-top:8px;background:linear-gradient(to right,#8b79ae calc(var(--support)*100%),#e8e9ef 0);border-radius:4px;max-width:160px}.semantic-unclear{color:#7c8896;font-size:16px}
+.writing-tone-toggle{display:inline-flex;gap:7px;align-items:center;font-size:13px;margin-left:12px}.writing-accuracy>summary,.writing-learning-history>summary,.writing-inference-history>summary{cursor:pointer;padding:12px 0;font-weight:600}.writing-accuracy .performance-panel{border:0;background:transparent;padding:8px 0}.writing-learning-history,.writing-accuracy{border-top:1px solid var(--line)}
+.writing-private #writingEditor{color:transparent!important;-webkit-text-security:disc;text-shadow:none!important;caret-color:#546982}.writing-private #writingEditor::selection{color:transparent;background:#dce5ef}.writing-private #gistMatches,.writing-private .writing-inference-history{display:none!important}
+#typingPrediction[hidden],#semanticCandidates[hidden]{display:none!important}.writing-private #writingEditor::placeholder{color:#7c8794}
+@media(max-width:700px){.writing-semantic-ranks{grid-template-columns:1fr;gap:12px}.writing-recording-heading{flex-wrap:wrap}}
+#protocols>.paradigm-scope{display:flex;width:max-content;margin-left:auto}
+#personalExercise.training-exercise{padding-top:calc(var(--journey-header-height,100px) + 24px)}
+
+#writingRun #writingEditor{min-height:100px;height:100px;margin:0;font-size:15px;padding:10px 4px}#writingRun #typingModes{display:none}#writingRun .writing-recording-heading .writing-controls{margin:0 0 0 auto;border:0;padding:0}#writingRun .writing-recording-heading .writing-controls button{margin:0}#writingRun #typingStartFeedback{margin:8px 0;font-size:13px}#writingRun .writing-session{padding:12px 0;border:0}#writingRun{padding-top:12px;padding-bottom:12px}.writing-recording-heading{border:0;padding-bottom:6px}
+
+/* One aligned display-settings panel, with its toggle as the only title. */
+.headset-display-header{display:flex;align-items:center;justify-content:space-between;gap:30px;margin:8px 0 12px}
+.headset-display-header .live-view-tabs{margin:0;flex-wrap:wrap}
+.display-settings-heading{flex:0 0 280px;text-align:center;align-self:stretch;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.display-settings-heading:after{content:'';display:block;width:124px;height:1px;margin-top:7px;background:#b7c9da}
+#headsetDisplayToggle{border:0;background:transparent;box-shadow:none;padding:6px 10px;font-size:14px;font-weight:600;color:#526c86;border-radius:7px}
+#headsetDisplayToggle[aria-expanded=true]{background:#e1ebf5;color:#284f74}
+#headsetDisplayToggle:focus-visible,.settings-help-label:focus-visible{outline:2px solid #6b89a8;outline-offset:3px}
+#headsetDisplaySettings{padding:0 12px 12px}
+#headsetDisplaySettings .display-settings-section{margin:0 0 18px;padding:0;border:0}
+#headsetDisplaySettings h3{font-size:13px;font-weight:600;line-height:1.4;margin:0 0 8px;padding:0;border:0}
+#headsetDisplaySettings .settings-help-label{display:inline;padding:0!important;margin:0;width:auto;height:auto;border:0!important;border-radius:0;background:transparent!important;box-shadow:none;font:inherit;color:inherit;text-decoration:underline;text-decoration-color:#a6b6c5;text-underline-offset:3px;text-align:left;cursor:pointer}
+#headsetDisplaySettings .setting-switch,#headsetDisplaySettings .display-filter-controls label{display:flex;align-items:center;justify-content:flex-start;gap:8px;font-size:12px;font-weight:400;line-height:1.4;min-height:28px;margin:0;padding:0;border:0}
+#headsetDisplaySettings input[type=checkbox]{width:14px;height:14px;flex:0 0 14px;margin:0;padding:0}
+#headsetDisplaySettings .display-filter-controls{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;border:0;background:transparent}
+#headsetDisplaySettings .display-filter-controls input[type=number]{width:64px;min-height:28px;margin:0 0 0 auto;padding:4px 6px}
+#headsetDisplaySettings #spectrumAdvanced{margin:0;padding:0}
+#headsetDisplaySettings #spectrumOptions .spectrum-controls{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin:0;padding:0}
+#headsetDisplaySettings .spectrum-setting-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;font-size:12px}
+#headsetDisplaySettings .spectrum-setting-row select{min-width:0;max-width:155px;margin:0;padding:4px 6px;min-height:28px;font:inherit}
+#headsetDisplaySettings #bandGrouping{margin:2px 0 0;padding:6px 8px;font-size:12px}
+@media(max-width:700px){.headset-display-header{gap:14px}.display-settings-heading{flex-basis:220px}.trace-and-settings.settings-open{grid-template-columns:minmax(180px,1fr) 220px;column-gap:22px}.display-settings-collapse{right:223px}}
+@media(max-width:520px){.headset-display-header{gap:8px}.display-settings-heading{flex-basis:160px}.trace-and-settings.settings-open{grid-template-columns:minmax(130px,1fr) 160px;column-gap:16px}#headsetDisplaySettings{padding:0 4px 8px}.display-settings-collapse{right:162px}.headset-display-header .live-view-tabs button{font-size:12px;padding:6px}#headsetDisplaySettings .spectrum-setting-row{flex-wrap:wrap}#headsetDisplaySettings .spectrum-setting-row select{width:100%;max-width:none}}
+
+/* Activity families: horizontal labels and a fading corner that contains the rows. */
+.brain-subsection{--family:#87549b;display:block;position:relative;margin:20px 0 30px;padding:0 0 0 22px;border-left:3px solid var(--family);border-radius:2px}
+.brain-subsection[data-kind=erp]{--family:#b44b5b}
+.brain-subsection .brain-section-label{writing-mode:horizontal-tb;transform:none;background:none!important;color:var(--family)!important;text-align:left;padding:0 0 10px;margin:0;font-size:16px;letter-spacing:0;border-radius:0;position:relative;top:-4px}
+.brain-subsection .brain-section-label:after{content:'';position:absolute;bottom:0;left:-22px;width:min(560px,85%);height:3px;background:linear-gradient(to right,var(--family) 0%,var(--family) 63%,transparent 100%)}
+.brain-subsection .activity-list{padding-top:6px}.brain-subsection .activity-row:last-child{margin-bottom:0}
+#protocols>.paradigm-scope{display:flex;align-items:center;gap:10px;padding:4px 0;background:none;border:0;font-size:13px;color:#8b7772}
+.paradigm-scope>span.selected{color:#825036;font-weight:700}
+#protocols .paradigm-switch{position:relative;width:44px;min-width:44px;height:25px;min-height:25px;border:1px solid #b78964;border-radius:30px;padding:0;background:#f3e5d7;box-shadow:none}
+.paradigm-switch .switch-thumb{position:absolute;left:3px;top:3px;width:17px;height:17px;border-radius:50%;background:#a5714d;transition:transform .18s ease}
+.paradigm-switch[aria-checked=true] .switch-thumb{transform:translateX(19px)}
+.activity-row-actions .activity-proceed{background:#eee6f7;border-color:#baa1d0;color:#76569c}
+.activity-row-actions .activity-proceed:hover{background:#e1d2ee;border-color:#8e69b0}
+/* Artifact activity follows the same selection → setup → full-screen Run workflow. */
+#developerPanel.artifact-trainer{border:0;box-shadow:none;background:transparent;padding:0}
+.artifact-choose,.artifact-setup,.artifact-run{display:none}
+body[data-area=trainer][data-journey-step=choose] .artifact-choose{display:block}
+body[data-area=trainer][data-journey-step=setup] .artifact-setup{display:block}
+body[data-area=trainer][data-journey-step=run] .artifact-run{display:grid;position:fixed;inset:var(--journey-header-height,100px) 0 0;z-index:115;background:#101f2d;color:#e8eef5;grid-template-columns:minmax(300px,1fr) minmax(300px,40%);gap:32px;padding:24px 30px;overflow:auto;align-items:center}
+.artifact-presentation{text-align:center;min-width:0;padding:24px}.artifact-presentation h2{color:inherit;font-size:24px;font-weight:600;margin:12px 0 28px}
+.artifact-action-tabs,.artifact-directions{justify-content:center;gap:10px}.artifact-action-tabs button,.artifact-directions button{background:#20364a;color:#e8eef5;border-color:#3c5269;font-size:14px;padding:12px 16px}
+.artifact-action-tabs button[aria-pressed=true],.artifact-directions button[aria-pressed=true]{background:#72568b;color:#fff;border-color:#aa8abd}
+#developerPanel #developerInstruction{font-size:20px;line-height:1.5;margin:24px auto;max-width:650px}
+#developerPanel #developerCue{color:#e8eef5;font-size:clamp(25px,3.6vw,48px);font-weight:550;line-height:1.4;min-height:80px;margin:30px auto;max-width:750px}
+#developerCue:empty{display:none}.artifact-run-controls{display:flex;gap:12px;justify-content:center;margin-top:24px}.artifact-run-controls button{font-size:14px;padding:10px 22px}.artifact-run-controls #developerStop{background:transparent;border-color:#687786;color:#e8eef5}
+.artifact-eeg{background:#f6f8fb;color:#284354;padding:16px;border-radius:12px;min-width:0}#artifactLiveTrace{width:100%;max-height:none}#artifactConnection{font-size:14px;color:#e4c993}
+.artifact-setup .form-grid{margin:16px 0}.artifact-setup .form-grid label{font-size:13px}.artifact-setup select{max-width:100%}
+@media(max-width:760px){body[data-area=trainer][data-journey-step=run] .artifact-run{grid-template-columns:1fr;padding:18px;gap:18px;align-content:start}.artifact-presentation{padding:10px}.artifact-eeg{width:100%;box-sizing:border-box}.brain-subsection{padding-left:14px}.brain-subsection .brain-section-label:after{left:-14px}}
+@media(prefers-reduced-motion:reduce){.paradigm-switch .switch-thumb{transition:none}}
+/* Setup's amber is shared with its forward action; availability uses sage. */
+.activity-row-actions .activity-proceed{background:#fff3e6;border-color:#d5ac83;color:#b45309}.activity-row-actions .activity-proceed:hover{background:#f7e3cc;border-color:#b45309}
+#protocols>.paradigm-scope{color:#70837c}.paradigm-scope>span.selected{color:#426b5c}#protocols .paradigm-switch{background:#e3eee8;border-color:#83a394}.paradigm-switch .switch-thumb{background:#52796b}
+body.journey-theme .activity-row-actions button.activity-proceed{background:#fdf0dc!important;border-color:#d5ac83!important;color:#b45309!important}body.journey-theme .activity-row-actions button.activity-proceed:hover{background:#f7e3cc!important;border-color:#b45309!important}
+body.journey-theme #protocols .paradigm-switch{background:#e3eee8!important;border-color:#83a394!important}.paradigm-scope>span.selected{background:none!important;color:#426b5c!important}
+body.journey-theme #artifactRun .artifact-action-tabs button,body.journey-theme #artifactRun .artifact-directions button,body.journey-theme #artifactRun #artifactAgain{background:#20364a!important;color:#e8eef5!important;border-color:#3c5269!important}
+body.journey-theme #artifactRun button[aria-pressed=true]{background:#72568b!important;color:#fff!important;border-color:#aa8abd!important}body.journey-theme #artifactRun #developerStop{background:transparent!important;border-color:#687786!important;color:#e8eef5!important}
+#savedArtifactSession{display:none!important}body[data-journey-step=summary].artifact-session-open #savedArtifactSession{display:block!important}body[data-journey-step=summary].artifact-session-open :is(#experimentResults,#personalResults,#writingResults,#savedWritingSession,#recordSection){display:none!important}
+.artifact-results-title{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin:16px 0}.artifact-results-title h2{margin:0;font-size:23px}.artifact-results-title>span{font-size:12px;color:#778494}
+.artifact-results-controls{display:flex;align-items:center;flex-wrap:wrap;gap:16px;border-bottom:1px solid #dbe3eb;padding-bottom:16px}.artifact-results-controls label{display:flex;align-items:center;gap:8px;font-size:12px;margin:0}.artifact-results-controls select{font-size:12px;padding:7px;max-width:170px}.artifact-results-controls input[type=checkbox]{width:14px;margin:0}.artifact-results-controls .settings-help-label{font-size:12px}
+.artifact-electrode-result{margin:25px 0;border-bottom:1px solid #e1e6ed;padding-bottom:20px}.artifact-electrode-result>h3{font-size:16px;margin:0 0 12px}.artifact-comparison-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:25px;align-items:end}.artifact-comparison-columns canvas{width:100%}
+.artifact-example-strip{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;min-width:0;border-left:1px solid #e1e6ed}.artifact-example-slide{flex:0 0 100%;min-width:0;scroll-snap-align:start;box-sizing:border-box;padding-left:14px}.artifact-example-slide h4{font-size:12px;font-weight:500;color:#728092;margin:0 0 5px}.artifact-example-strip:focus-visible{outline:2px solid #8b678f;outline-offset:3px}
+@media(max-width:780px){.artifact-comparison-columns{grid-template-columns:1fr;gap:15px}.artifact-example-strip{border-left:0;border-top:1px solid #e1e6ed;padding-top:12px}.artifact-example-slide{padding-left:0}}
+/* One compact writing workspace: shared setup sequence, flat Run sections. */
+body[data-journey-step=setup].typing-view #writingParadigm>summary,
+body[data-journey-step=setup].typing-view #writingParadigm>.activity-step-nav,
+body[data-journey-step=setup].typing-view #writingParadigm>#writingEditor,
+body[data-journey-step=setup].typing-view #typingCapturePreview{display:none!important}
+.writing-setup-sequence #typingModes{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap}
+.writing-setup-sequence #typingModes button{flex:1;font-size:13px;padding:10px;min-width:160px}
+.writing-setup-sequence #typingModes button[aria-pressed=true]{border-color:#8063a8!important;box-shadow:inset 0 0 0 1px #8063a8;background:#eee8f6!important}
+.writing-setup-sequence #writingModelSettings{border:0;background:none;margin:0;padding:0}
+.writing-setup-sequence #writingModelSettings>summary{font-size:inherit;font-weight:400;padding:0}
+.writing-setup-sequence #writingModelSettings>summary>button{width:100%}
+.writing-setup-sequence #writingModelSettings>summary::before,.writing-setup-sequence #writingModelSettings>summary::after{display:none!important}
+.writing-instructions{border:0;background:transparent;padding:0;margin:0}
+.writing-instructions>summary{list-style:none;padding:0}.writing-instructions>summary::-webkit-details-marker{display:none}.writing-instructions>summary::before,.writing-instructions>summary::after{display:none!important}
+.writing-instructions p{font-size:14px;line-height:1.6;margin:12px 0 0}
+.writing-setup-sequence .setup-sequence>li>button,.writing-instructions>summary>button{width:100%;text-align:left}
+body[data-journey-step=run].typing-view #writingRun{display:grid!important;grid-template-columns:minmax(260px,1fr) minmax(320px,1.35fr);gap:8px 28px;padding:18px 0;margin:0;border:0;border-radius:0;box-shadow:none;background:transparent!important;align-items:start}
+body[data-journey-step=run].typing-view #writingResults{display:none!important}
+#writingRun>.writing-recording-heading,#writingRun>#typingStartFeedback{grid-column:1/-1}
+#writingRun>.writing-recording-heading{margin:0;border-bottom:1px solid #cbd5e1;padding:0 0 10px;gap:12px;flex-wrap:wrap}
+#writingRun .writing-recording-heading h2{font-size:18px;margin:0}
+#writingRun>#typingStartFeedback{margin:0 0 8px;color:#65788d;font-size:12px}
+#writingRun>#writingSession{grid-column:1;grid-row:3;margin:0;padding:0 0 8px}
+#writingRun>#writingEditor{grid-column:1;grid-row:4;min-height:180px;height:230px;padding:14px;border:1px solid #cbd5e1;border-radius:10px;background:#f0f4f8;resize:vertical}
+#writingRun>#writingAnalysis{grid-column:2;grid-row:3/6;padding:0 0 0 24px;margin:0;background:transparent!important;border:0;border-left:1px solid #cbd5e1;border-radius:0}
+#writingRun #writingAnalysis .writing-layout{gap:8px;margin:0}
+#writingRun #writingAnalysis .prediction-panel{padding:0;margin:0;border:0;box-shadow:none;background:transparent!important}
+.writing-inference-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+body.journey-theme .writing-inference-heading .settings-help-label{font-size:18px;font-weight:600;padding:0!important;border:0!important;background:transparent!important}
+#writingRun .writing-semantic-ranks{gap:14px;margin:16px 0 12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#writingRun .writing-semantic-ranks h3{margin:0 0 8px;font-size:13px}.writing-semantic-ranks .semantic-rank.leading{font-size:16px}
+#writingRun .writing-semantic-ranks .semantic-unclear{font-size:13px;margin:0;line-height:1.4}
+#writingRun #typingPredictionNote{margin:10px 0;font-size:12px;line-height:1.5}
+#writingRun .writing-accuracy,#writingRun .writing-learning-history{padding:0;margin:0;background:transparent;border:0;border-top:1px solid #cbd5e1;border-radius:0}
+#writingRun .writing-accuracy>summary,#writingRun .writing-learning-history>summary{padding:12px 0;font-size:14px}
+#writingRun .performance-panel{padding:0;margin:0;background:transparent!important;box-shadow:none;border:0}
+#writingRun .performance-panel h2{font-size:19px;margin:10px 0}
+#writingRun #typingProgress{display:block;font-size:13px;line-height:1.6;padding:0;margin:0}
+#writingRun .capture-preview{font-size:13px;line-height:1.5;margin:8px 0 0;overflow-wrap:anywhere}
+#headsetDisplayToggle{border-bottom:1px solid #9aafc5!important;border-radius:0!important;padding-bottom:8px!important}
+.headset-map{position:relative}.headset-battery{position:absolute;left:50%;top:42%;transform:translateX(-50%);display:flex;align-items:center;gap:3px;padding:3px 5px;background:#f5f7faeb;border-radius:6px;font-size:11px;font-weight:700;color:#78828e;opacity:.45;animation:battery-reminder 24s ease-in-out infinite;pointer-events:none}
+.headset-battery[hidden]{display:none!important}.headset-map .headset-battery svg{width:20px;height:16px;fill:none;stroke:currentColor;stroke-width:2}
+@keyframes battery-reminder{0%,12%,100%{color:#bc263f;opacity:1}2%,6%{transform:translateX(-50%) rotate(-7deg) scale(1.1)}4%,8%{transform:translateX(-50%) rotate(7deg) scale(1.1)}16%,96%{color:#78828e;opacity:.45;transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){.headset-battery{animation:none;color:#bc263f;opacity:1}}
+@media(max-width:760px){body[data-journey-step=run].typing-view #writingRun{grid-template-columns:1fr;gap:12px}#writingRun>#writingAnalysis{grid-column:1;grid-row:auto;border-left:0;border-top:1px solid #cbd5e1;padding:16px 0 0}#writingRun>#writingEditor{height:160px;min-height:120px}}
+.writing-setup-sequence #participantSetup>summary,.writing-setup-sequence #participantDataToggle{width:100%!important;max-width:none!important}
+.writing-setup-sequence #participantDataToggle{font-size:14px!important}
+
+.writing-setup-sequence .setup-sequence button{font-size:14px!important}
+#writingReturnSetup[hidden]{display:none!important}
+#writingRun .writing-recording-heading #writingReturnSetup{margin-left:auto}
+
+.display-settings-heading:after{display:none}
+/* One family row, non-interactive direction labels, and square branch connectors. */
+body[data-area=trainer][data-journey-step=run] .artifact-run{grid-template-columns:minmax(240px,.8fr) minmax(480px,1.5fr);grid-template-rows:auto minmax(0,1fr);align-items:start;gap:18px 24px;padding:18px 24px}
+#artifactSelection{grid-column:1/-1;min-width:0;text-align:center}
+#artifactSelection>h2{font-size:18px;color:#e8eef5;margin:0 0 14px}
+.artifact-tree-scroll{overflow-x:auto;padding:0 2px 5px}.artifact-tree-content{position:relative;min-width:880px;padding:0 0 4px}
+#artifactRun .artifact-action-tabs{display:flex;flex-wrap:nowrap;justify-content:space-between;gap:8px;margin:0}
+#artifactRun .artifact-action-tabs button{flex:1;white-space:nowrap;font-size:13px;padding:11px 9px}
+#artifactBranches{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#artifactBranches path{fill:none;stroke:var(--artifact-family);stroke-width:1.5;stroke-linejoin:miter;stroke-linecap:butt;opacity:.8}
+#artifactDirections{display:flex;flex-wrap:nowrap;justify-content:center;gap:18px;margin:50px 0 0;padding:0 18px}#artifactDirections[hidden]{display:none}
+.artifact-direction-label{position:relative;flex:1;max-width:175px;min-width:95px;border:1px solid var(--artifact-family);background:#162b3d;color:var(--artifact-family);padding:9px 8px;font-size:13px;text-align:center}
+.artifact-direction-label.current-direction{background:var(--artifact-family);color:#13202e;box-shadow:0 0 12px #ffffff22}
+#artifactRun .artifact-presentation{align-self:center;padding:10px;min-width:0}
+#artifactRun #developerInstruction{font-size:17px;margin:16px auto}
+#artifactRun #developerCue{font-size:clamp(24px,3vw,40px);margin:20px auto}
+#artifactLiveResults{padding:14px;border-radius:8px;align-self:start}
+.artifact-live-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+.artifact-live-heading label{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}.artifact-live-heading select{font-size:12px;max-width:220px;padding:6px}
+.artifact-live-plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}.artifact-live-plots section{min-width:0}.artifact-live-plots h3{font-size:13px;margin:6px 0;color:#294359}.artifact-live-plots canvas{width:100%}
+.headset-battery{padding:2px;background:#f5f7fae6;width:22px;height:17px;justify-content:center;left:50%;top:44%;border-radius:3px}.headset-battery>span{display:none}.headset-map .headset-battery svg{width:22px;height:17px}.headset-battery .battery-charge{fill:currentColor;stroke:none}
+@media(max-width:900px){body[data-area=trainer][data-journey-step=run] .artifact-run{grid-template-columns:1fr;grid-template-rows:auto auto auto}#artifactSelection{grid-column:1}#artifactRun .artifact-presentation{padding:0}#artifactRun #developerCue{margin:8px auto;min-height:50px}.artifact-live-plots{gap:10px}}
+
+/* Writing: acquisition above, inference/history left, decoding accuracy right. */
+body[data-journey-step=run].typing-view #writingRun{grid-template-columns:1fr}
+#writingRun>#writingSession{grid-column:1;grid-row:auto}
+#writingRun>#writingEditor{grid-column:1;grid-row:auto;height:110px;min-height:90px}
+#writingRun>#writingAnalysis{grid-column:1;grid-row:auto;border:0;padding:12px 0 0}
+#writingRun #writingAnalysis .writing-layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px;align-items:start}
+.writing-inference-column{min-width:0}#writingRun .writing-accuracy{border-top:0;border-left:1px solid #cbd5e1;padding-left:24px;min-width:0}
+#writingRun .writing-accuracy>summary{font-size:18px;padding-top:0}#writingRun .writing-semantic-ranks{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 24px}
+.writing-captured-text{color:#a34670;font-weight:500;border-radius:3px}.writing-capture-source{color:#65788d}
+#typingPredictionNote[hidden]{display:none!important}
+#writingStoppedNotice{position:fixed;right:24px;top:calc(var(--journey-header-height,100px) + 16px);z-index:10020;display:flex;align-items:center;gap:18px;max-width:520px;padding:18px 20px;border:1px solid #c56a7f;border-left:5px solid #bc3454;border-radius:12px;background:#fff7fa;box-shadow:0 10px 32px #243c5d33;color:#602e43}
+#writingStoppedNotice strong{font-size:17px}#writingStoppedNotice p{font-size:13px;margin:6px 0 0;line-height:1.5}#writingStoppedNotice button{font-size:13px;padding:8px 12px}
+@media(max-width:800px){#writingRun #writingAnalysis .writing-layout{grid-template-columns:1fr}#writingRun .writing-accuracy{border-left:0;border-top:1px solid #cbd5e1;padding:14px 0 0}#writingStoppedNotice{left:16px;right:16px;max-width:none}}
+
+/* Artifact explorer: one movement tree, paired summary / trial columns. */
+#artifactTimeline{grid-column:1/-1;width:100%;height:90px;max-height:90px;min-width:0}
+#artifactTimeline[hidden]{display:none}
+body[data-area=trainer][data-journey-step=run] .artifact-run{grid-template-rows:auto auto minmax(0,1fr)}
+.artifact-movement-explorer{--movement-color:#9070b5;margin:18px 0 24px;overflow-x:auto;padding:2px 8px 4px;text-align:center}
+.artifact-movement-parent{display:inline-block;color:var(--movement-color);font-weight:600;position:relative;padding:0 14px 22px}
+.artifact-movement-parent:after{content:'';position:absolute;left:50%;bottom:0;height:16px;border-left:2px solid var(--movement-color)}
+.artifact-movement-branches{display:flex;justify-content:center;gap:12px;min-width:max-content;padding-top:20px;position:relative}
+.artifact-movement-branches:before{content:'';position:absolute;left:0;right:0;top:0;border-top:2px solid var(--movement-color)}
+.artifact-movement-branches button{position:relative;flex:1;font-size:13px;padding:9px 12px;border-color:var(--movement-color)!important;color:var(--movement-color)!important;background:transparent!important}
+.artifact-movement-branches button:before{content:'';position:absolute;left:50%;height:20px;bottom:calc(100% + 1px);border-left:2px solid var(--movement-color)}
+.artifact-movement-branches button[aria-pressed=true]{background:var(--movement-color)!important;color:#fff!important;box-shadow:0 2px 8px #20324616}
+.artifact-results-toolbar{display:flex;align-items:start;justify-content:space-between;gap:16px;margin:14px 0 22px;padding-bottom:12px;border-bottom:1px solid #dbe3eb}
+.artifact-detection-rate{font-size:13px;color:#736182;margin:10px 0}
+.artifact-display-options{border:0!important;padding:0!important;background:none!important;min-width:190px}
+.artifact-display-options>summary{font-size:13px;text-align:right;cursor:pointer;list-style:none}
+.artifact-display-options>summary::-webkit-details-marker{display:none}
+.artifact-display-options[open]>summary{color:#796296;border-bottom:1px solid #b7a8cb;padding-bottom:9px}
+.artifact-display-options>div{padding:12px 0}.artifact-display-options h4{font-size:13px;margin:0 0 12px}
+.artifact-display-options label{display:flex;align-items:center;gap:8px;font-size:13px}.artifact-display-options input{width:auto;margin:0}
+.artifact-column-headings{align-items:start;margin-top:18px}.artifact-column-headings h3{font-size:18px;margin:0 0 10px}
+.artifact-mode-buttons{display:flex;gap:5px;flex-wrap:wrap}.artifact-mode-buttons button{font-size:12px;padding:7px 12px;border-radius:16px;background:transparent!important}
+.artifact-mode-buttons button[aria-pressed=true]{background:#e8e0f1!important;color:#674786!important;border-color:#aa91c0!important}
+.artifact-trial-column{min-width:0}.artifact-trial-arrows{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:6px;color:#778494;font-size:11px}
+.artifact-trial-arrows button{font-size:17px;padding:2px 9px;line-height:1.3;background:transparent!important;border:0!important}.artifact-trial-arrows button:disabled{opacity:.25}
+.artifact-reading-guide{margin:25px 0;border:0!important;background:transparent!important;padding:0!important}.artifact-reading-guide summary{font-size:13px;color:#667a8e;cursor:pointer}.artifact-reading-guide p{font-size:13px;line-height:1.65;max-width:1000px}
+@media(max-width:780px){.artifact-column-headings{grid-template-columns:1fr 1fr}.artifact-results-toolbar{flex-wrap:wrap}.artifact-mode-buttons button{padding:6px 8px}.artifact-results-title h2{font-size:19px}}
+body.journey-theme #savedArtifactSession .artifact-movement-branches button{background:transparent!important;color:var(--movement-color)!important;border-color:var(--movement-color)!important}
+body.journey-theme #savedArtifactSession .artifact-movement-branches button[aria-pressed=true]{background:var(--movement-color)!important;color:#24364d!important}
+body.journey-theme #savedArtifactSession .artifact-mode-buttons button{border-radius:16px!important;background:transparent!important}
+body.journey-theme #savedArtifactSession .artifact-mode-buttons button[aria-pressed=true]{background:#e8e0f1!important;color:#674786!important;border-color:#aa91c0!important}
+.artifact-movement-parent{display:block;width:max-content;margin:0 auto}
+.artifact-column-headings{position:sticky;top:var(--journey-header-height,100px);z-index:5;background:#f6f8fbf5;padding:10px 0;border-bottom:1px solid #dbe3eb}
+.artifact-detection-note{display:block;font-size:11px;color:#7b8491;margin-top:4px}
+/* Artifact Identification: compact display controls and browsable speech groups. */
+#artifactRun #artifactDirections,#artifactRun #artifactBranches{display:none!important}
+#savedArtifactSession .artifact-movement-branches{flex-wrap:wrap;min-width:0;gap:10px}
+#savedArtifactSession .artifact-movement-branches button{flex:0 1 auto;min-width:80px}
+#savedArtifactSession .artifact-speech-grouping{margin:12px 0}
+#savedArtifactSession .artifact-display-options{max-width:360px;min-width:210px}
+#savedArtifactSession .artifact-display-options section{border-top:1px solid #dde2eb;padding:10px 0;margin-top:8px}
+#savedArtifactSession .artifact-display-options h4{margin:0 0 8px;font-size:13px}
+#savedArtifactSession .artifact-display-options label{display:flex;justify-content:initial;margin:6px 0;font-size:12px;gap:8px}
+#savedArtifactSession .artifact-display-options input[type=number]{width:72px;font-size:12px;padding:5px;margin-left:auto}
+#savedArtifactSession .artifact-display-options button{font-size:12px;padding:6px 10px;margin-top:6px}
+#savedArtifactSession .artifact-column-headings{z-index:4}
+#savedArtifactSession .artifact-speech-explorer .artifact-movement-branches{display:grid;grid-template-columns:repeat(var(--speech-columns,7),minmax(0,1fr));border-top:2px solid var(--movement-color);border-left:2px solid var(--movement-color);padding:12px;gap:8px}
+#savedArtifactSession .artifact-speech-explorer .artifact-movement-branches:before,#savedArtifactSession .artifact-speech-explorer button:before{display:none}
+#savedArtifactSession .artifact-speech-explorer .artifact-movement-branches button{min-width:0;padding:8px 5px}
+#savedArtifactSession .artifact-results-toolbar{position:relative;min-height:50px}
+#savedArtifactSession .artifact-display-options[open]{position:absolute;right:0;top:0;width:210px;z-index:7;background:#f6f8fb!important;padding:0 0 12px 12px!important}
+#savedArtifactSession.artifact-settings-open .artifact-results-grid,#savedArtifactSession.artifact-settings-open .artifact-column-headings{margin-right:240px}
+#savedArtifactSession[aria-busy=true] .artifact-results-toolbar:before{content:'Updating plots…';position:absolute;top:100%;left:0;font-size:12px;color:#846499}
+@media(max-width:850px){#savedArtifactSession .artifact-display-options[open]{position:static;width:100%}#savedArtifactSession.artifact-settings-open .artifact-results-grid,#savedArtifactSession.artifact-settings-open .artifact-column-headings{margin-right:0}#savedArtifactSession .artifact-speech-explorer .artifact-movement-branches{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* Results: separate column rules and aligned electrode families. */
+.brain-subsection>.brain-section-label{border-bottom:0}
+#savedArtifactSession .artifact-column-headings{border-bottom:0;gap:32px;padding-bottom:20px}
+#savedArtifactSession .artifact-column-headings>div{position:relative;padding-bottom:14px}
+#savedArtifactSession .artifact-column-headings>div:after{content:'';position:absolute;left:0;bottom:0;width:80%;height:1px;background:#bdc8d5}
+#savedArtifactSession .artifact-comparison-columns{align-items:start;gap:32px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#savedArtifactSession .artifact-results-grid{position:relative}
+#savedArtifactSession .artifact-results-grid:before{content:'';position:absolute;left:calc(50% + 8px);top:-16px;bottom:0;border-left:1px solid #c6d0dc;pointer-events:none}
+#savedArtifactSession .artifact-electrode-result{position:relative;margin:12px 0 30px;padding:0 0 10px 16px;border:0;border-left:3px solid var(--electrode-color);border-radius:0}
+#savedArtifactSession .artifact-electrode-result>h3{position:relative;z-index:1;display:block;width:100%;box-sizing:border-box;color:var(--electrode-color);font-size:16px;padding:0 0 12px;margin:0 0 12px;background:#f6f8fb}
+#savedArtifactSession .artifact-electrode-result>h3:after{content:'';position:absolute;left:-16px;bottom:0;width:min(440px,80%);height:3px;background:linear-gradient(90deg,var(--electrode-color) 0%,var(--electrode-color) 62%,transparent 100%)}
+#savedArtifactSession .artifact-summary-caption,#savedArtifactSession .artifact-example-slide h4{height:20px;line-height:20px;font-size:12px;font-weight:500;color:#738395;margin:0 0 6px;padding:0}
+#savedArtifactSession .artifact-example-strip{border:0;padding:0}
+#savedArtifactSession .artifact-example-slide{padding:0;min-width:0}
+#savedArtifactSession .artifact-results-toolbar{justify-content:flex-end;border:0;margin:0 0 8px;min-height:25px;padding:0}
+#savedArtifactSession .artifact-ersp-alignment{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;padding:0 0 16px}
+#savedArtifactSession .artifact-ersp-alignment[hidden]{display:none}
+#savedArtifactSession .artifact-ersp-alignment small{flex-basis:100%;color:#748092}
+#savedArtifactSession .artifact-movement-explorer{position:relative;padding:2px 0 8px}
+#savedArtifactSession .artifact-movement-tree{position:relative;min-width:100%;width:max-content}
+#savedArtifactSession .artifact-movement-parent{padding:0 12px 0;min-width:100px}
+#savedArtifactSession .artifact-movement-parent:after,#savedArtifactSession .artifact-movement-branches:before,#savedArtifactSession .artifact-movement-branches button:before{display:none}
+#savedArtifactSession .artifact-movement-branches,#savedArtifactSession .artifact-speech-explorer .artifact-movement-branches{display:flex;flex-wrap:nowrap;gap:12px;padding:var(--branch-gap,50px) 4px 0;border:0;min-width:0}
+#savedArtifactSession .artifact-movement-branches button{flex:1 0 auto;min-width:80px;max-width:180px;white-space:nowrap;margin:0}
+.artifact-result-connectors{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.artifact-result-connectors path{fill:none;stroke:var(--movement-color);stroke-width:1.4;stroke-linejoin:miter;opacity:.85}
+.artifact-evaluation{padding-top:15px!important;border-top:1px solid #dce3eb!important}
+/* Compact browsing, with labels and symbols rather than a row of dropdowns. */
+#savedResultsBrowser .results-filters{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:0 0 18px;margin:0 0 12px;border-bottom:1px solid #dde3eb}
+.session-filter-main{display:flex;align-items:end;gap:18px;flex-wrap:wrap}
+.session-filter-field{display:flex;flex-direction:column;gap:5px;font-size:12px;margin:0}
+#savedResultsBrowser .results-filters select{width:auto;min-width:0;max-width:245px;padding:7px 10px;font-size:13px}
+#savedResultsBrowser .results-filters [hidden]{display:none!important}
+.session-participant-filter{position:relative;margin:0;padding:7px 0;border:0;min-width:150px;font-size:13px}
+.session-participant-filter>summary{cursor:pointer;list-style:none}.session-participant-filter>summary::-webkit-details-marker{display:none}
+.session-participant-filter>summary:before{content:'♙';margin-right:7px;color:#8a6ca3}
+.session-participant-filter[open]>select{position:absolute;top:100%;left:0;z-index:8;background:#fff;box-shadow:0 4px 14px #253a5620}
+.session-filter-choices{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.session-filter-choices>span{font-size:12px;color:#6f8193;min-width:112px}
+#savedResultsBrowser .session-filter-choices button{font-size:12px;padding:5px 10px;background:transparent!important;border:1px solid transparent!important;border-radius:6px!important}
+#savedResultsBrowser .session-filter-choices button[aria-pressed=true]{background:#e8edf5!important;border-color:#abbcd1!important;color:#28496c!important}
+#savedResultsBrowser .session-sort-button{font-size:13px;padding:7px 10px;background:transparent!important}
+.session-star-filter{display:flex;align-items:center;gap:5px;font-size:13px;padding-bottom:7px}.session-star-filter input{width:auto;margin:0}
+#savedResultsBrowser .session-open{display:grid;grid-template-columns:20px 1fr;gap:4px 8px;text-align:left}
+#savedResultsBrowser .session-type-icon{grid-row:1/3;color:#8b6caa;font-size:21px;align-self:center}
+#savedResultsBrowser .session-open>span:last-child{grid-column:2}
+#savedResultsBrowser .saved-session-row{padding:8px 0}
+.results-session-branch{position:relative;margin:2px 8px 12px 25px;padding:10px 0 0 16px;font-size:12px;color:#83692c;line-height:1.4;text-align:left}
+.results-session-branch:before{content:'';position:absolute;left:-9px;top:-14px;width:18px;height:32px;border-left:2px solid #d8ae49;border-bottom:2px solid #d8ae49}
+.results-session-branch:after{content:'';position:absolute;left:5px;top:14px;width:7px;height:7px;border-right:2px solid #d8ae49;border-top:2px solid #d8ae49;transform:rotate(45deg)}
+.results-session-branch strong,.results-session-branch small{display:block;font-weight:500}.results-session-branch small{font-size:11px;color:#87909a;margin-top:4px}
+body.results-browser #resultsSessionBranch,body:not([data-journey-step=summary]) #resultsSessionBranch{display:none}
+@media(max-width:780px){#savedArtifactSession .artifact-comparison-columns{gap:18px}#savedArtifactSession .artifact-mode-buttons button{font-size:11px;padding:6px}#savedArtifactSession .artifact-results-grid:before{left:calc(50% + 8px)}.session-filter-main{gap:12px}}
+#savedResultsBrowser .results-filters select{flex:none;height:34px}
+#savedResultsBrowser .session-participant-filter:not([open])>select{display:none}
+#savedArtifactSession .artifact-column-headings{padding-left:19px;box-sizing:border-box}
+#savedArtifactSession .artifact-results-grid:before{top:-16px}
+#savedArtifactSession .artifact-electrode-result>h3{background:transparent}
+#savedArtifactSession .artifact-column-headings:before{content:'';position:absolute;left:calc(50% + 8px);top:18px;bottom:0;border-left:1px solid #c6d0dc}
+/* Required feedback setup, compact spectrum controls, and a quiet progress line. */
+body.journey-theme .personal-setup-sequence .setup-sequence button.feedback-required{background:#af3349!important;border-color:#af3349!important;color:#fff!important}
+.feedback-required-label{display:inline-block;margin-left:10px;font-size:11px;font-weight:400;opacity:.9}
+.feedback-customizer .feedback-frequency-setup{padding:0}.feedback-customizer .feedback-band-presets{margin-top:6px;gap:6px}
+.feedback-customizer .feedback-frequency-setup output{font-size:17px;margin:4px 0}
+#personalExercise.training-exercise #trainingProgress{appearance:none;-webkit-appearance:none;height:5px;border:1px solid #ffffff7a;border-radius:4px;background:transparent;color:#c9b2df;overflow:hidden}
+#trainingProgress::-webkit-progress-bar{background:transparent}#trainingProgress::-webkit-progress-value{background:#c9b2df;border-radius:3px}#trainingProgress::-moz-progress-bar{background:#c9b2df}
+.training-spectrum-toggle{display:block;border:0!important;background:transparent!important;padding:4px 0 10px!important;color:#526780!important;font-size:13px!important}
+.training-spectrum:has(canvas[hidden]){background:transparent!important;align-self:start;padding-top:0}
+.training-spectrum canvas[hidden]{display:none!important}
+/* Instructions get a reading phase before the timeline begins. */
+#artifactSelection.artifact-selection-running>h2{opacity:.4}
+#artifactRun #developerCue{font-size:clamp(22px,2.2vw,34px);line-height:1.45;max-width:620px}
+#artifactTimeline:not([hidden]){animation:none}
+@keyframes artifact-timeline-in{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){#artifactTimeline:not([hidden]){animation:none}}
+/* Center the view hierarchy and give each electrode its own column divider. */
+#savedArtifactSession .artifact-column-headings>div{text-align:center;position:relative}
+#savedArtifactSession .artifact-column-headings .artifact-mode-buttons{justify-content:center}
+#savedArtifactSession .artifact-column-headings>div:after{left:10%}
+#savedArtifactSession .artifact-column-headings:before,#savedArtifactSession .artifact-results-grid:before{display:none}
+#savedArtifactSession .artifact-electrode-result:after{content:'';position:absolute;left:calc(50% + 8px);top:40px;bottom:5%;border-left:1px solid #c6d0dc;pointer-events:none}
+#savedArtifactSession .artifact-electrode-result>h3:after{width:calc(100% + 16px);background:linear-gradient(90deg,var(--electrode-color) 0%,var(--electrode-color) 75%,transparent 90%)}
+#savedArtifactSession .artifact-electrode-result{margin-bottom:18px;padding-bottom:4px}
+#savedArtifactSession .artifact-summary-caption,#savedArtifactSession .artifact-example-slide h4{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;margin-bottom:2px}
+#savedArtifactSession .artifact-ersp-branch{display:flex;gap:12px;justify-content:center;padding-top:30px;margin:0}
+#savedArtifactSession .artifact-ersp-branch[hidden]{display:none}
+#savedArtifactSession .artifact-ersp-branch svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#savedArtifactSession .artifact-ersp-branch path{fill:none;stroke:#a28ab7;stroke-width:1.3;stroke-linejoin:miter}
+#savedArtifactSession .artifact-ersp-branch button{font-size:11px;padding:6px 10px;background:transparent!important;border:1px solid #b7a7c6!important;color:#77558e!important;border-radius:7px!important}
+#savedArtifactSession .artifact-ersp-branch button[aria-pressed=true]{background:#e9e1f0!important}
+/* A quiet current-session label instead of an arrow, box, or extra Back button. */
+#resultsNavigation .results-toolbar{display:none!important}
+#resultsNavigation .results-session-branch{background:none!important;border:0!important;margin:4px 14px 10px;padding:10px 0 0;color:#8b6c32;text-align:left}
+#resultsNavigation .results-session-branch:before{content:'Viewing session';position:static;display:block;width:auto;height:auto;border:0;font-size:10px;letter-spacing:.05em;color:#8d929b;margin-bottom:5px}
+#resultsNavigation .results-session-branch:after{display:none}
+#resultsNavigation .results-session-branch strong{font-size:13px;font-weight:500}
+.feedback-customizer>p[role=status]:empty{display:none}
+body.journey-theme #personalExercise .training-spectrum-toggle{background:transparent!important;border:0!important;box-shadow:none;color:#597084!important}
+#personalExercise.training-exercise:has(#trainingLiveSpectrum[hidden]) #personalOrb,#personalExercise.training-exercise:has(#trainingLiveSpectrum[hidden]) #personalFeedback{grid-column:1/-1}
+#personalExercise.training-exercise:has(#trainingLiveSpectrum[hidden]) .training-spectrum{grid-column:1/-1;grid-row:3;justify-self:end;z-index:1}
+#personalExercise.training-exercise:has(#trainingLiveSpectrum[hidden]) .training-spectrum-toggle{color:#b8c7d8!important}
+body:not([data-journey-step=summary]) #resultsSessionBranch:before{display:none}
+
+.writing-eeg-activity{display:inline-flex;align-items:center;gap:7px;color:#728294;font-size:12px;transform-origin:right center}
+.writing-eeg-activity svg{width:30px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.writing-eeg-activity.active{color:#7656a4}
+@media(max-width:600px){.writing-inference-heading{flex-wrap:wrap}.writing-eeg-activity{font-size:11px}}
+
+/* Persistent artifact timeline: the results never shift when cues begin. */
+body[data-area=trainer][data-journey-step=run] .artifact-run{grid-template-rows:auto 90px minmax(0,1fr);align-content:start;overflow-anchor:none}
+#artifactTimeline{grid-row:2;opacity:.12;display:block}
+#artifactRun .artifact-presentation{grid-column:1;grid-row:3;align-self:start;position:relative;min-height:270px;padding:12px 10px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:28px 130px 50px auto;align-content:start}
+#artifactRun .artifact-presentation>*{grid-column:1}
+#artifactTimelineHint{grid-row:1;margin:0;font-size:17px;line-height:1.5;opacity:0}
+#artifactRun #developerInstruction{grid-row:2;align-self:center;margin:8px 0;font-size:17px;line-height:1.5;opacity:0}
+#artifactRun #developerInstruction[hidden]{display:block!important;visibility:hidden}
+#artifactRun #developerCue{grid-row:2;margin:0;align-self:center;font-size:clamp(22px,2.2vw,34px)}
+#artifactRun .artifact-run-controls{grid-row:3;margin:0;align-self:start}
+#artifactRun #artifactConnection{grid-row:4;margin:10px 0 0}
+#artifactLiveResults{grid-column:2;grid-row:3}
+.artifact-live-heading{height:40px;min-height:40px}
+@media(max-width:900px){body[data-area=trainer][data-journey-step=run] .artifact-run{grid-template-rows:auto 90px 270px auto}#artifactLiveResults{grid-column:1;grid-row:4}#artifactRun .artifact-presentation{min-height:250px}}
+
+/* Artifact results: one compact session line, movement navigation, fixed plot slots. */
+#savedArtifactSession .session-actions{justify-content:space-between;align-items:center;gap:12px;margin:0 0 10px;padding:0 0 8px}
+.artifact-session-details{position:relative;border:0!important;background:transparent!important;margin:0!important;padding:0!important}
+.artifact-session-details>summary{font-size:20px;font-weight:600;list-style:none;cursor:pointer;text-decoration:underline;text-decoration-color:#b2bdc9;text-underline-offset:5px;padding:4px 0!important}
+.artifact-session-details>summary::-webkit-details-marker{display:none}.artifact-session-details>summary::before,.artifact-session-details>summary::after{display:none!important}
+.artifact-session-metadata{position:absolute;left:0;top:100%;z-index:10;min-width:240px;padding:10px 16px;background:#f6f8fb;border:1px solid #d4dce5;border-radius:8px;box-shadow:0 5px 15px #23364b15;font-size:12px}
+.artifact-session-metadata p{margin:5px 0}
+.artifact-explorer-row{display:grid;grid-template-columns:minmax(0,1fr) 180px;align-items:start;gap:16px;margin:0 0 8px}
+#savedArtifactSession .artifact-explorer-row .artifact-movement-explorer{margin:0;padding:0 0 4px}
+#savedArtifactSession .artifact-explorer-row .artifact-results-toolbar{margin:0;min-height:0;padding:0}
+#savedArtifactSession .artifact-display-options{min-width:0;width:180px}
+#savedArtifactSession .artifact-display-options>summary{font-size:13px;padding:3px 0!important;list-style:none}
+#savedArtifactSession .artifact-display-options>summary::-webkit-details-marker{display:none}
+#savedArtifactSession .artifact-movement-parent{font-size:14px;padding:0 8px;min-width:100px}
+#savedArtifactSession .artifact-movement-branches,#savedArtifactSession .artifact-speech-explorer .artifact-movement-branches{gap:8px}
+#savedArtifactSession .artifact-movement-branches button{font-size:12px;min-width:65px;padding:7px 9px!important}
+#savedArtifactSession .artifact-column-headings{margin-top:6px;padding-top:6px;padding-bottom:8px}
+#savedArtifactSession .artifact-column-headings>div{padding-bottom:10px}
+#savedArtifactSession .artifact-column-headings h3{margin-bottom:6px}
+#savedArtifactSession .artifact-results-grid canvas{display:block;height:260px;width:100%}
+#savedArtifactSession .artifact-example-strip{align-items:flex-start}
+#savedArtifactSession .artifact-example-slide{height:282px}
+#savedArtifactSession .artifact-electrode-result .artifact-comparison-columns{align-items:start}
+#savedArtifactSession .artifact-ersp-branch{padding-top:23px;gap:8px}
+#resultsNavigation .results-session-branch{margin:4px 10px 10px 26px;padding:6px 0 0 20px}
+#resultsNavigation .results-session-branch:after{content:'↘';display:block;position:absolute;left:0;top:6px;width:auto;height:auto;transform:none;border:0;color:#c59c38;font-size:19px}
+@media(max-width:700px){.artifact-explorer-row{grid-template-columns:minmax(0,1fr) 120px;gap:8px}#savedArtifactSession .artifact-display-options{width:120px}.artifact-session-details>summary{font-size:17px}#savedArtifactSession .session-actions{flex-wrap:wrap}}
+
+/* Only the waveform travels; its status text stays still. */
+.writing-eeg-activity svg{overflow:hidden}
+.writing-eeg-wave{transform:translateX(10px)}
+.writing-eeg-activity.active .writing-eeg-wave{animation:writing-eeg-travel 2s linear infinite}
+@keyframes writing-eeg-travel{from{transform:translateX(45px)}to{transform:translateX(-20px)}}
+@media(prefers-reduced-motion:reduce){.writing-eeg-activity.active .writing-eeg-wave{animation:none}}
+/* Once running, the timeline alone supplies visual cues. Keep the layout reserved. */
+#artifactRun.artifact-is-recording #developerCue{clip-path:inset(50%)}
+
+/* One four-electrode results view; no competing summary/trial columns. */
+#savedArtifactSession .artifact-four-plots{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 28px}
+#savedArtifactSession .artifact-four-plots .artifact-electrode-result{min-width:0;margin:8px 0;padding-bottom:0}
+#savedArtifactSession .artifact-four-plots .artifact-electrode-result:after{display:none}
+.artifact-single-heading{position:relative;text-align:center;padding:8px 0 12px;margin-bottom:8px;border-bottom:1px solid #c7c3d1}
+.artifact-single-heading .artifact-mode-buttons{justify-content:center}
+.artifact-view-toggle{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:12px}
+body.journey-theme .artifact-view-label{border:0!important;background:transparent!important;box-shadow:none!important;color:#82748d!important;padding:4px!important}
+body.journey-theme .artifact-view-label[aria-pressed=true]{color:#704c94!important;font-weight:700}
+body.journey-theme .artifact-view-switch{width:48px;height:25px;padding:3px!important;border:1px solid #ab8ac5!important;background:#e7dced!important;border-radius:16px!important}
+.artifact-view-switch span{display:block;width:17px;height:17px;background:#8055a4;border-radius:50%;transform:translateX(0);transition:transform .18s}
+.artifact-view-switch[aria-checked=true] span{transform:translateX(22px)}
+.artifact-single-trial-nav{display:flex;align-items:center;justify-content:center;gap:16px;margin:8px 0 0;font-size:12px}
+.artifact-single-trial-nav[hidden]{display:none}
+.artifact-single-trial-nav button{padding:3px 12px!important}
+.artifact-loading{display:flex;gap:8px;align-items:center;color:#77558e;font-size:12px}
+.artifact-loading svg{width:40px;height:20px;overflow:hidden;flex-shrink:0}
+.artifact-loading path{fill:none;stroke:currentColor;stroke-width:1.6;animation:writing-eeg-travel 1.5s linear infinite}
+.artifact-load-status{position:fixed;bottom:16px;right:24px;background:#f6f8fbf5;border:1px solid #d7cbe1;border-radius:8px;padding:6px 12px;z-index:30;pointer-events:none}
+.artifact-unavailable{opacity:.5;font-size:12px}
+@media(max-width:740px){#savedArtifactSession .artifact-four-plots{grid-template-columns:1fr;gap:8px}.artifact-view-toggle{gap:6px}}
+@media(prefers-reduced-motion:reduce){.artifact-loading path{animation:none}.artifact-view-switch span{transition:none}}
+
+
+#savedArtifactSession[aria-busy=true] .artifact-results-toolbar:before{display:none}
+#savedArtifactSession.artifact-settings-open .artifact-single-heading{margin-right:240px}
+@media(max-width:850px){#savedArtifactSession.artifact-settings-open .artifact-single-heading{margin-right:0}}
+
+/* Results controls form one aligned row; only cue branches extend underneath. */
+#savedArtifactSession .artifact-explorer-row{display:block}
+#savedArtifactSession .artifact-controls-row{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;position:relative}
+#savedArtifactSession .artifact-controls-row>.artifact-view-toggle{margin:0;min-height:34px;gap:7px;flex-shrink:0}
+#savedArtifactSession .artifact-controls-row .artifact-mode-buttons{margin:0;flex-wrap:nowrap;min-height:34px}
+#savedArtifactSession .artifact-modes-cluster{position:relative;flex-shrink:0}
+#savedArtifactSession .artifact-controls-row>.artifact-single-trial-nav{margin:0;min-height:34px;gap:8px;white-space:nowrap}
+#savedArtifactSession .artifact-controls-row>.artifact-results-toolbar{margin:0 0 0 auto;min-height:34px;flex-shrink:0;position:static}
+#savedArtifactSession .artifact-controls-row .artifact-display-options{width:auto;min-width:110px}
+#savedArtifactSession .artifact-controls-row .artifact-display-options>summary{min-height:34px;box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;padding:0}
+#savedArtifactSession .artifact-controls-row .artifact-display-options[open]{position:absolute;right:0;top:0;width:210px;background:#f6f8fb;z-index:10;padding:0 0 12px 12px;box-sizing:border-box}
+#savedArtifactSession.artifact-settings-open .artifact-single-heading{margin-right:0}
+#savedArtifactSession .artifact-single-heading{padding-top:6px}
+.session-filter-main{align-items:end;gap:20px}
+@media(max-width:1050px){#savedArtifactSession .artifact-controls-row{gap:7px}#savedArtifactSession .artifact-view-label{font-size:11px}#savedArtifactSession .artifact-controls-row .artifact-mode-buttons button{font-size:11px;padding:6px 8px}#savedArtifactSession .artifact-controls-row .artifact-display-options{min-width:96px}}
+@media(max-width:850px){#savedArtifactSession .artifact-controls-row{flex-wrap:wrap;align-items:flex-start}#savedArtifactSession .artifact-controls-row .artifact-display-options[open]{position:relative;width:210px}#savedArtifactSession .artifact-controls-row>.artifact-results-toolbar{margin-left:auto}}
+#savedArtifactSession .artifact-controls-row>.artifact-results-toolbar{margin-left:0;width:110px}
+#savedArtifactSession .artifact-controls-row .artifact-display-options{text-align:left}
+
+/* Shared session header and electrode brackets, including ERP/P300 results. */
+.artifact-session-details>summary{display:flex;align-items:center;gap:8px;min-height:36px;text-decoration:none!important;padding:0!important;line-height:1.2}
+.session-details-hint{font-size:10px;font-weight:400;font-style:italic;color:#8290a0;white-space:nowrap}
+.session-actions,.journey-theme .session-actions{align-items:center;justify-content:space-between}
+.session-actions>.button-row{display:flex;align-items:center;margin:0;gap:10px}
+.session-actions>.button-row>button{min-height:36px;margin:0}
+#channelERPs>.electrode-result{border:0;border-left:3px solid var(--electrode-color,#9070b5);border-radius:0;background:transparent;box-shadow:none;padding:0 0 10px 16px;min-width:0}
+#channelERPs>.electrode-result>h2{position:relative;color:var(--electrode-color,#9070b5);font-size:16px;padding:0 0 12px;margin:0 0 12px}
+#channelERPs>.electrode-result>h2:after{content:'';position:absolute;left:-16px;bottom:0;width:calc(100% + 16px);height:3px;background:linear-gradient(90deg,var(--electrode-color,#9070b5) 0%,var(--electrode-color,#9070b5) 75%,transparent 90%)}
+#spellerSummary{border:0;border-radius:0;background:transparent;box-shadow:none;padding:0}
+#spellerSummary>.live-view-tabs,#resultSpectralSwitch{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0 12px;border-bottom:1px solid #c7c3d1}
+
+/* Keep cue instructions and controls centered alongside the four live plots. */
+#artifactRun .artifact-presentation{align-self:stretch;align-content:center;justify-items:center;text-align:center;grid-template-rows:28px minmax(100px,130px) 50px auto}
+#artifactTimelineHint,#artifactRun #developerInstruction,#artifactRun #developerCue{width:100%;text-align:center}
+#artifactRun .artifact-run-controls{justify-self:center}
+@media(max-width:900px){#artifactRun .artifact-presentation{align-self:center}}
+
+/* Results belong to the viewed session, not the last activity selected for Run. */
+body[data-journey-step=summary] #activityBranchName{display:none!important}
+body.journey-theme[data-journey-step=summary] #activityBranch{border-color:transparent!important;background:transparent!important;box-shadow:none!important}
+.artifact-load-status[hidden]{display:none}
+body[data-journey-step=summary].writing-session-open #savedArtifactSession{display:none!important}
+.saved-writing-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.saved-writing-grid h3{margin:8px 0 16px}
+@media(max-width:800px){.saved-writing-grid{grid-template-columns:1fr}}
+.shared-results-controls,.results-options-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0;border-bottom:1px solid #c7c3d1;padding-bottom:10px}
+.shared-results-controls>.results-plot-modes{margin:0!important;padding:0!important;border:0!important}
+.shared-display-options{margin-left:auto;position:relative;max-width:100%}
+.shared-display-options>summary{list-style:none;cursor:pointer;font-size:13px;font-weight:600;color:#66547a;padding:8px}
+.shared-display-options>summary::-webkit-details-marker{display:none}
+.shared-display-options[open]{flex-basis:100%;margin-left:0}
+.shared-display-options[open]>summary{text-align:right}
+.shared-display-body,.shared-display-options>.ersp-controls{padding:12px;background:#f0edf5;border-radius:8px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.shared-display-body label{display:flex;align-items:center;gap:6px;font-size:13px;margin:0}
+.shared-display-body input[type=checkbox]{width:auto}
+.shared-display-body .muted{font-size:12px;margin:0}
+#spellerSummary .speller-output{font-size:28px;margin:8px 0;display:block}
+#spellerSummary h3{font-size:16px;margin:12px 0 4px}
+#spellerSummary p{font-size:13px;margin:6px 0}
+#spellerSummary .speller-letter-details{margin:8px 0}
+body:not([data-journey-step=summary]) #sharedResultsControls{display:none}
+.shared-results-controls .results-plot-modes button{border-radius:999px;padding:8px 14px}
+.shared-display-options .spectrum-controls,.shared-display-options .recorded-spectrum-toggles{padding:8px 0}
+.shared-display-options>.spectrum-comparison-note{font-size:12px}
+#pointStatsPanel #reviewWindow{margin-top:12px;font-size:12px}
+
+/* Compact shared trial controls and the PSD-only resting-condition viewer. */
+#savedArtifactSession .artifact-modes-cluster{margin-left:auto}
+#savedArtifactSession .artifact-single-trial-nav{margin-right:12px}
+.saved-condition-controls{grid-column:1/-1;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.saved-condition-controls .artifact-view-toggle{margin:0}
+.saved-condition-plot-label{margin-left:auto;color:#78528f;font-weight:600}
+.saved-condition-spectra .saved-condition-electrode{position:relative;min-width:0;padding:0 0 0 14px;border:0;border-left:3px solid var(--electrode-color);border-radius:0;background:transparent;box-shadow:none}
+.saved-condition-electrode>h3{position:relative;color:var(--electrode-color);padding:0 0 12px;margin:8px 0 10px;font-size:16px}
+.saved-condition-electrode>h3:after{content:'';position:absolute;left:-14px;bottom:0;width:calc(100% + 14px);height:3px;background:linear-gradient(90deg,var(--electrode-color) 0%,var(--electrode-color) 75%,transparent 90%)}
+.saved-condition-electrode canvas{display:block;width:100%;height:260px}
+.artifact-personalization-dialog{max-width:640px;width:calc(100vw - 70px);max-height:85vh;overflow:auto}
+.artifact-personalization-dialog table{width:100%;border-collapse:collapse;margin:8px 0}
+.artifact-personalization-dialog th,.artifact-personalization-dialog td{text-align:left;padding:5px 10px}
+.artifact-personalization-dialog p{font-size:13px;line-height:1.4}
+
+/* Shared electrode brackets in voltage and spectral results. */
+#channelERPs>.ersp-electrode{border:0;border-left:3px solid var(--electrode-color,#9070b5);border-radius:0;background:transparent;box-shadow:none;padding:0 0 10px 16px;min-width:0}
+#channelERPs>.ersp-electrode>h3{position:relative;color:var(--electrode-color,#9070b5);font-size:16px;padding:0 0 12px;margin:0 0 12px}
+#channelERPs>.ersp-electrode>h3:after{content:'';position:absolute;left:-16px;bottom:0;width:calc(100% + 16px);height:3px;background:linear-gradient(90deg,var(--electrode-color,#9070b5) 0%,var(--electrode-color,#9070b5) 75%,transparent 90%)}
+body.journey-theme #writingShortcut{position:fixed;right:22px;bottom:22px;width:48px;height:48px;padding:0;border-radius:50%;background:#76509b;color:white;border:2px solid #c6b3d7;box-shadow:0 3px 13px #35234c25;font-size:25px;z-index:30;animation:writing-shortcut-nudge 40s ease-in-out infinite}
+.writing-shortcut-hint{position:absolute;right:58px;top:8px;white-space:nowrap;background:#f3edf8;border:1px solid #c6b3d7;border-radius:10px;padding:7px 11px;color:#624080;font-size:13px;pointer-events:none;animation:writing-shortcut-hint 40s infinite}
+.writing-shortcut:hover .writing-shortcut-hint,.writing-shortcut:focus-visible .writing-shortcut-hint{opacity:1;animation:none}
+body[data-journey-step=run] .writing-shortcut,body.login-screen .writing-shortcut{display:none}
+@keyframes writing-shortcut-nudge{0%,1%,3%,5%,100%{transform:none}1.5%,3.5%{transform:rotate(-3deg)}2.5%,4.5%{transform:rotate(3deg)}}
+@keyframes writing-shortcut-hint{0%,12%{opacity:1}16%,98%{opacity:0}100%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.writing-shortcut,.writing-shortcut-hint{animation:none}.writing-shortcut-hint{opacity:0}}
+
+@media(prefers-reduced-motion:reduce){body.journey-theme #writingShortcut{animation:none}}
+
+/* Results use the headset's right-side settings convention. */
+.results-display-workspace{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 20px;align-items:start;min-width:0}
+.results-display-workspace>.shared-results-controls,.results-display-workspace>.results-options-row{display:contents;border:0;margin:0;padding:0}
+.results-display-workspace>.results-display-plots{grid-column:1 / -1;grid-row:2;min-width:0}
+.results-display-workspace:has(.shared-display-options[open]){grid-template-columns:minmax(0,1fr) 250px}
+.results-display-workspace:has(.shared-display-options[open])>.results-display-plots{grid-column:1}
+.results-display-workspace>.muted{grid-column:1;margin:0;font-size:12px}
+.results-display-workspace .shared-display-options{grid-column:2;grid-row:1 / span 3;margin:0;align-self:start;width:100%;border:0;padding:0;background:transparent;box-shadow:none}
+.results-display-workspace .shared-display-options[hidden]{display:none!important}
+.results-display-workspace .shared-display-options>summary{text-align:center;padding:7px 12px;font-size:13px;border:0;background:transparent;white-space:nowrap}
+.results-display-workspace .shared-display-options[open]>summary:after{content:'';display:block;width:70%;margin:9px auto 0;border-bottom:1px solid #bac4d2}
+.results-display-workspace .results-plot-modes{grid-column:1;grid-row:1}
+.results-display-workspace .shared-display-body,.results-display-workspace .shared-display-options>.ersp-controls,.results-display-workspace .shared-display-options>.spectrum-controls{display:flex;flex-direction:column;align-items:stretch;gap:10px;border:0;background:transparent;border-radius:0;padding:8px 10px;font-size:12px}
+.results-display-workspace .shared-display-options label{font-size:12px;line-height:1.4}
+.results-display-workspace .shared-display-options select{min-width:0;width:100%;font-size:12px;padding:6px}
+.results-display-workspace .shared-display-options input[type=number]{width:65px;padding:4px}
+.results-display-workspace .shared-display-options button{font-size:12px}
+.results-settings-arrow{display:inline-block;margin-right:7px;font-size:20px;vertical-align:-1px}
+.shared-display-options[open] .results-settings-arrow{transform:rotate(180deg)}
+body.journey-theme .results-settings-collapse{position:absolute;left:-19px;top:85px;padding:3px!important;border:0!important;background:transparent!important;color:#66547a;font-size:24px!important}
+.psychology-result-section{--section-color:#8b58a3;border:0;border-left:3px solid var(--section-color);padding:0 0 16px 16px;margin:20px 0}
+.psychology-result-section.eeg-result-section{--section-color:#238b87}
+.psychology-result-section>summary,.psychology-result-section>h3{position:relative;list-style:none;color:var(--section-color);font-size:17px;padding:0 0 13px;margin:0 0 14px}
+.psychology-result-section>summary::-webkit-details-marker{display:none}
+.psychology-result-section>summary:after,.psychology-result-section>h3:after{content:'';position:absolute;left:-16px;bottom:0;width:calc(100% + 16px);height:3px;background:linear-gradient(90deg,var(--section-color) 75%,transparent 90%)}
+.training-spectrum-toggle{width:100%;text-align:right;letter-spacing:.01em}
+@media(max-width:650px){.results-display-workspace:has(.shared-display-options[open]){grid-template-columns:minmax(0,1fr) 180px;column-gap:12px}.results-display-workspace .shared-display-options>summary{padding:6px 2px}.results-display-workspace .shared-display-body,.results-display-workspace .shared-display-options>.ersp-controls,.results-display-workspace .shared-display-options>.spectrum-controls{padding:6px 4px}}
+
+.results-display-workspace>.shared-results-controls[hidden]{display:none!important}
+
+/* A small animated dotted continuation marks the expandable EEG section. */
+.eeg-result-section>summary{cursor:pointer}
+.eeg-result-section>summary:before{content:'';position:absolute;left:-19px;top:100%;height:16px;width:3px;background:radial-gradient(circle,var(--section-color) 1px,transparent 1.5px) center top/3px 6px;opacity:.4;animation:eeg-disclosure-dots 4s linear infinite}
+@keyframes eeg-disclosure-dots{to{background-position:center 6px}}
+@media(prefers-reduced-motion:reduce){.eeg-result-section>summary:before{animation:none}}
+.results-settings-arrow{display:none}
+.results-display-workspace .shared-display-options>summary{text-align:center}
+.recorded-spectrum .spectrum-grid{min-width:0;grid-template-columns:repeat(2,minmax(0,1fr))}
+.recorded-spectrum canvas{width:100%;min-width:0;max-width:100%}
+#resultsDevBar{display:none}
+body[data-journey-step=summary][data-results-dev=true] #resultsDevBar{display:flex;gap:8px;overflow-x:auto;align-items:center;grid-column:2;padding:8px 0 14px;margin-bottom:8px;max-width:100%;min-width:0}
+#resultsDevBar button{flex:0 0 auto;font-size:12px;padding:7px 10px;border-radius:8px}
+#resultsDevBar button[aria-pressed=true]{background:#725291;color:white;border-color:#725291}
+#resultsDevBar button[data-empty=true]{opacity:.6}
+#resultsDevBar .activity-category-icon{width:15px;height:15px;vertical-align:-3px;margin-right:5px}
+.results-dev-empty{padding:25px 0;color:#6a7687}
+
+body.journey-theme #resultsDevBar button[aria-pressed=true]{background:#725291!important;color:white!important;border-color:#725291!important}
+
+/* Results grammar: black category brackets; colored electrode brackets. */
+.psychology-result-section,.psychology-result-section.eeg-result-section,.result-category{--section-color:#303238}
+.psychology-results-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.psychology-results-pair>.psychology-result-section{min-width:0;margin:10px 0;padding-bottom:6px}
+.psychology-result-section>summary,.psychology-result-section>h3{margin-bottom:8px;padding-bottom:9px}
+.personality-series{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:2px 0 4px;font-size:13px}
+.personality-series>span{border:0!important;font-weight:600;padding:0}
+.personality-series .series-survey{color:#587c9f}.personality-series .series-eeg{color:#99741e}
+body.journey-theme button.hypothetical-data-tag{font-size:11px!important;background:#f6edd7!important;color:#735519!important;border:1px solid #ded0ab!important;border-radius:12px!important;padding:3px 8px!important;width:auto;height:auto}
+.personality-comparison{width:100%;margin:0}.personality-comparison svg{display:block;max-height:430px;width:100%;height:auto}
+.personality-interval-note{display:block;font-size:11px;color:#6c7b89;margin-top:-8px}
+.psychology-results-pair .recorded-spectrum{margin-top:0}.psychology-results-pair .recorded-spectrum canvas{height:300px;width:100%}
+.psychology-results-pair .recorded-spectrum .muted{font-size:11px}
+.psychology-results-pair .results-display-workspace:has(.shared-display-options[open]){grid-template-columns:minmax(0,1fr) 160px;column-gap:8px}
+#personalResultsBody>.results-session-heading h2,#personalResultsBody>h2{color:#657382}
+.result-category{border-left:3px solid var(--section-color);padding:0 0 8px 16px;margin:16px 0 22px;min-width:0}
+.result-category>h3{position:relative;font-size:18px;color:var(--section-color);margin:0 0 12px;padding-bottom:10px}
+.result-category>h3:after{content:'';position:absolute;left:-16px;bottom:0;width:calc(100% + 16px);height:3px;background:linear-gradient(90deg,var(--section-color) 75%,transparent 90%)}
+.speller-calibration-stats{font-size:13px;margin:4px 0 12px}
+.speller-review-workspace{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;align-items:start}
+.speller-review-workspace>.artifact-controls-row{grid-column:1;grid-row:1;min-width:0;margin:0;gap:10px;flex-wrap:wrap}
+.speller-review-workspace .artifact-modes-cluster{display:flex;margin-left:auto;gap:5px;flex-wrap:wrap}
+.speller-review-workspace .artifact-modes-cluster button{border-radius:18px;padding:7px 12px;font-size:12px}
+body.journey-theme .speller-review-workspace .artifact-modes-cluster button[aria-pressed=true]{background:#e7def3!important;color:#623e85!important;border-color:#b79bce!important}
+.speller-review-workspace>.shared-display-options{grid-column:2;grid-row:1 / span 3;margin:0;border:0;background:none;padding:0;position:relative}
+.speller-review-workspace>.shared-display-options>summary{font-size:13px;text-align:center;padding:7px 10px}
+.speller-review-workspace>.shared-display-options[open]{width:210px}
+.speller-review-workspace .shared-display-body{display:flex;flex-direction:column;gap:10px;padding:12px;font-size:12px}
+.speller-review-workspace .shared-display-body [hidden]{display:none!important}
+.speller-review-workspace>.speller-review-note{grid-column:1;grid-row:2;margin:0;min-height:18px;font-size:12px}
+.speller-review-grid{grid-column:1 / -1;grid-row:3;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;min-width:0}
+.speller-review-workspace:has(.shared-display-options[open])>.speller-review-grid{grid-column:1}
+.speller-review-grid>.saved-condition-electrode{border-left:3px solid var(--electrode-color);padding-left:14px;min-width:0}
+.speller-review-grid canvas{height:245px}.speller-review-grid small{font-size:12px}
+.speller-inferred-result{font-size:20px;margin:8px 0}.speller-inference-results details{margin:8px 0}
+@media(max-width:900px){.psychology-results-pair{grid-template-columns:minmax(0,1fr)}.speller-review-workspace>.artifact-controls-row{gap:6px}.speller-review-workspace:has(.shared-display-options[open]) .speller-review-grid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.eeg-result-section>summary:before{animation:none}}
+
+.speller-review-workspace>.artifact-controls-row{display:flex;align-items:center}
+.speller-review-workspace .artifact-view-toggle{justify-content:flex-start;margin:0;flex:0 0 auto}
+.speller-review-workspace .artifact-modes-cluster{flex:0 0 auto}
+body.journey-theme #spellerSummary .artifact-modes-cluster button{border-radius:18px!important}
+.speller-review-workspace .artifact-single-trial-nav{display:flex;align-items:center;gap:4px;font-size:12px}
+.speller-review-workspace .artifact-single-trial-nav[hidden]{display:none}
+#recordSection:has(#spellerSummary:not([hidden])) section:has(>#rejections){display:none}
+.cognitive-results-pair>.cognitive-cards{grid-template-columns:1fr;gap:8px}
+
+#recordSection:has(#spellerSummary:not([hidden]))>section:has(#trialProgress){display:none}
+/* Plot types consistently sit at the right edge of the shared Results toolbar. */
+.results-display-workspace .results-plot-modes{display:flex;justify-content:flex-end;gap:5px}
+body.journey-theme .results-display-workspace .results-plot-modes button{border-radius:18px!important}
+/* Results635: category brackets are neutral; only electrode brackets carry color. */
+.brain-subsection,.brain-subsection[data-kind=erp]{--family:#303238}
+.saved-writing-grid>.result-category{margin-top:8px}
+body[data-journey-step=summary] #sessionSummary,body[data-journey-step=summary] #recordSection>.section-heading{display:none!important}
+.results-supplementary{clear:both;margin:22px 0 8px;border-top:1px solid #d8e0e8;padding-top:12px;grid-column:1/-1}
+.results-supplementary>summary{font-size:15px;color:#303238;cursor:pointer}
+.results-supplementary .export-actions{display:flex;flex-wrap:wrap;gap:16px;margin-top:16px}
+body[data-journey-step=summary] #supplementalResults .panel{display:block!important}
+#savedArtifactSession.artifact-settings-open .artifact-results-grid{margin-right:270px;min-width:0}
+#savedArtifactSession .artifact-results-grid canvas{max-width:100%;min-width:0}
+#savedArtifactSession .artifact-controls-row .artifact-display-options[open]{width:240px}
+.erp-trial-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#sharedResultsControls{align-items:center;column-gap:12px}
+#sharedResultsControls .results-plot-modes{margin-left:auto}
+body[data-journey-step=summary] .artifact-modes-cluster button[aria-pressed=true],body[data-journey-step=summary] .results-plot-modes button[aria-pressed=true],body[data-journey-step=summary] #resultSpectralSwitch button[aria-pressed=true]{background:#755299!important;border-color:#755299!important;color:white!important;font-weight:700}
+body[data-journey-step=summary] .artifact-modes-cluster button[aria-pressed=false],body[data-journey-step=summary] .results-plot-modes button[aria-pressed=false]{background:#eef2f7!important;color:#42596e!important}
+#channelERPs.ersp-results>.ersp-electrode{grid-row:auto!important;min-width:0}
+#channelERPs.ersp-results>p[hidden]{display:none!important}
+@media(max-width:850px){#savedArtifactSession.artifact-settings-open .artifact-results-grid{margin-right:0}#savedArtifactSession .artifact-controls-row .artifact-display-options[open]{position:relative;width:240px}}
+/* The ERP toolbar shares one row; open settings occupy their own right column. */
+.results-display-workspace:has(.erp-trial-controls){grid-template-columns:minmax(220px,1fr) auto auto}
+.results-display-workspace:has(.erp-trial-controls) .erp-trial-controls{grid-column:1;grid-row:1}
+.results-display-workspace:has(.erp-trial-controls) .results-plot-modes{grid-column:2;grid-row:1}
+.results-display-workspace:has(.erp-trial-controls) .shared-display-options{grid-column:3;grid-row:1 / span 3}
+.results-display-workspace:has(.erp-trial-controls):has(.shared-display-options[open]){grid-template-columns:minmax(220px,1fr) auto 250px}
+.results-display-workspace:has(.erp-trial-controls):has(.shared-display-options[open])>.results-display-plots{grid-column:1 / 3}
+#channelERPs.ersp-results{grid-template-columns:repeat(2,minmax(0,1fr))}
+#writingRun .writing-learning-history,#writingRun .writing-accuracy{border:0;border-left:3px solid #303238;padding-left:14px}
+#writingRun .writing-learning-history>summary,#writingRun .writing-accuracy>summary{position:relative;color:#303238}
+#writingRun .writing-learning-history>summary:after,#writingRun .writing-accuracy>summary:after{content:'';position:absolute;left:-14px;bottom:0;width:calc(100% + 14px);height:3px;background:linear-gradient(90deg,#303238 75%,transparent 90%)}
+@media(max-width:850px){.results-display-workspace:has(.erp-trial-controls),.results-display-workspace:has(.erp-trial-controls):has(.shared-display-options[open]){grid-template-columns:minmax(0,1fr) auto}.results-display-workspace:has(.erp-trial-controls) .erp-trial-controls{grid-column:1/-1;grid-row:1}.results-display-workspace:has(.erp-trial-controls) .results-plot-modes{grid-column:1;grid-row:2}.results-display-workspace:has(.erp-trial-controls) .shared-display-options{grid-column:2;grid-row:2 / span 3}.results-display-workspace:has(.erp-trial-controls)>.results-display-plots{grid-row:3;grid-column:1/-1}.results-display-workspace:has(.erp-trial-controls):has(.shared-display-options[open])>.results-display-plots{grid-column:1}}
+body.journey-theme[data-journey-step=summary] #spellerSummary .artifact-modes-cluster button[aria-pressed=true]{background:#755299!important;border-color:#755299!important;color:#fff!important}
+body>#supplementalResults,body>#pointStatsPanel{display:none!important}
+
+body.journey-theme details.eeg-result-section>summary:before{animation:none;opacity:1;height:auto}
+body.journey-theme details.eeg-result-section[open]>summary:before{content:none}
+/* Disclosure brackets share a single hit target and a three-dot continuation. */
+body.journey-theme details:is(.brain-subsection,.result-category,.psychology-result-section,.writing-learning-history,.writing-accuracy,.results-supplementary){
+ --ink:#303238;--rail:3px;--inset:16px;min-width:0;align-self:start;
+ background:transparent;border:0;border-radius:0;box-shadow:none;position:relative;
+ padding:0 0 6px var(--inset);border-left:var(--rail) solid var(--ink)
+}
+body.journey-theme details.results-supplementary,body.journey-theme #supplementalResults.results-supplementary{
+ --ink:#65717e;margin:22px 0 12px;padding:0 0 6px var(--inset);border:0;border-left:var(--rail) solid var(--ink)
+}
+body.journey-theme details:is(.brain-subsection,.result-category,.psychology-result-section,.writing-learning-history,.writing-accuracy,.results-supplementary)>summary,
+body.journey-theme #supplementalResults.results-supplementary>summary{
+ cursor:pointer;position:relative;display:block;top:0;list-style:none;border:0;border-radius:0;background:none;
+ font-size:16px;line-height:1.4;font-weight:600;text-align:left;color:var(--ink)!important;padding:0 0 9px;margin:0 0 10px
+}
+body.journey-theme details:is(.brain-subsection,.result-category,.psychology-result-section,.writing-learning-history,.writing-accuracy,.results-supplementary)>summary::-webkit-details-marker{display:none}
+body.journey-theme details:is(.brain-subsection,.result-category,.psychology-result-section,.writing-learning-history,.writing-accuracy,.results-supplementary)>summary:after{
+ content:'';position:absolute;top:auto;left:calc(-1 * var(--inset));bottom:0;width:calc(100% + var(--inset));height:var(--rail);
+ background:linear-gradient(90deg,var(--ink) 72%,transparent 92%);transform:none
+}
+body.journey-theme details:is(.brain-subsection,.result-category,.psychology-result-section,.writing-learning-history,.writing-accuracy,.results-supplementary):not([open]){
+ border-left-color:transparent!important;padding-bottom:20px!important
+}
+body.journey-theme details:is(.brain-subsection,.result-category,.psychology-result-section,.writing-learning-history,.writing-accuracy,.results-supplementary):not([open])>summary{
+ margin-bottom:0!important
+}
+body.journey-theme details:is(.brain-subsection,.result-category,.psychology-result-section,.writing-learning-history,.writing-accuracy,.results-supplementary):not([open])>summary:before{
+ content:'';position:absolute;left:calc(-1 * var(--inset) - var(--rail));top:0;bottom:-6px;width:var(--rail);border-radius:4px;background:var(--ink)
+}
+body.journey-theme details:is(.brain-subsection,.result-category,.psychology-result-section,.writing-learning-history,.writing-accuracy,.results-supplementary):not([open]):before{
+ content:'';position:absolute;left:calc(-.5 * var(--rail) - 1.5px);bottom:9px;width:3px;height:3px;background:var(--ink);border-radius:50%;box-shadow:0 5px var(--ink),0 10px var(--ink)
+}
+body.journey-theme details:is(.brain-subsection,.result-category,.psychology-result-section,.writing-learning-history,.writing-accuracy,.results-supplementary):has(>summary:is(:hover,:focus-visible)){--rail:3.15px}
+body.journey-theme details:is(.brain-subsection,.result-category,.psychology-result-section,.writing-learning-history,.writing-accuracy,.results-supplementary)>summary:is(:hover,:focus-visible){font-weight:750!important}
+body.journey-theme #writingRun details:is(.writing-learning-history,.writing-accuracy){padding:0 0 6px 16px;border:0;border-left:var(--rail) solid var(--ink);margin-top:16px}
+body.journey-theme #writingRun details:is(.writing-learning-history,.writing-accuracy)>summary{padding:0 0 9px;font-size:16px}
+body.journey-theme #writingRun details:is(.writing-learning-history,.writing-accuracy)>summary:after{height:var(--rail);left:-16px;width:calc(100% + 16px)}
+body[data-journey-step=summary] #supplementalResults>.supplemental-body{position:static;width:auto;max-height:none;overflow:visible;background:none;box-shadow:none;border:0;padding:6px 0}
+body[data-journey-step=choose] #developerPanel.artifact-trainer{margin-top:0;padding:16px 20px}
+#writingStoppedNotice{transition:opacity .35s ease}
+#writingStoppedNotice.notice-fading{opacity:0;pointer-events:none}
+#spellerRun .speller-rating:not([hidden]){display:inline-flex;align-items:center;gap:7px;margin-left:14px;color:#d1dbea;font-size:14px;vertical-align:middle}
+#spellerRun .speller-rating button{width:34px;height:34px;padding:0;font-size:19px;border-radius:50%;background:#172839;border:1px solid currentColor;font-weight:700}
+#spellerRun .speller-letter{font-size:24px;color:#fff;background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;padding:2px 4px}
+#spellerRun .speller-letter[aria-pressed=true]{border-bottom-color:#fff}
+#spellerRun .speller-letter:disabled{opacity:1}
+#spellerRun .speller-letter[data-verdict=correct],#spellerRun .speller-rating button:first-of-type{color:#60dfa6}
+#spellerRun .speller-letter[data-verdict=incorrect],#spellerRun .speller-rating button:last-of-type{color:#ff8b96}
+#spellerRun .speller-rating button[aria-pressed=true]{background:#35485b;box-shadow:0 0 0 2px currentColor}
+#spellerSummary .speller-letter{font-size:22px;font-weight:700;letter-spacing:.09em}
+#spellerSummary .speller-letter[data-verdict=correct]{color:#08754d}
+#spellerSummary .speller-letter[data-verdict=incorrect]{color:#b92f42}
+@media(prefers-reduced-motion:reduce){#writingStoppedNotice{transition:none}}
+
+/* One title rail for every saved session, including participant-wide writing. */
+body.journey-theme[data-journey-step=summary] :is(#experimentResults,#personalResultsBody,#savedWritingSession,#savedArtifactSession)>.session-actions{
+ display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:45px;
+ padding:0 0 8px;margin:0 0 14px;border:0;border-bottom:1px solid #dce3eb;grid-column:1/-1
+}
+body.journey-theme .session-actions :is(.artifact-session-details>summary,h2){display:flex;align-items:center;margin:0!important;padding:0!important;min-height:36px;font-size:20px;line-height:1.2;font-weight:600;color:#606c7a!important}
+body.journey-theme .session-actions>.button-row{gap:6px;flex-wrap:nowrap}
+body.journey-theme .session-actions>.button-row>button{display:inline-flex;align-items:center;justify-content:center;font-size:22px;width:36px;min-width:36px;height:36px;padding:0;line-height:1;border-radius:8px}
+body.journey-theme .session-actions button .result-action-icon{height:19px;width:19px}
+body.journey-theme .session-actions .session-star[aria-pressed=true]{color:#945d05!important;background:#fff5dc!important}
+body.journey-theme .session-actions .voltage-stats-toggle[aria-pressed=true]{background:#725291!important;border-color:#725291!important;color:white!important}
+body[data-journey-step=summary] #pointStatsPanel[hidden]{display:none!important}
+body[data-journey-step=summary] #resultsDevBar button{padding:6px 7px;font-size:12px}
+body[data-journey-step=summary][data-results-dev=true] #resultsDevBar{flex-wrap:wrap;gap:6px}
+.speller-review-note:empty{display:none}
+.voltage-statistics{display:block;min-width:0;padding:4px 0}
+.voltage-statistics strong{display:block;margin:8px 0 2px;font-size:14px}
+.voltage-statistics canvas{width:100%;display:block;height:192px}
+.voltage-highlight,.voltage-pair{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.voltage-pair{grid-column:1/-1}
+body.journey-theme .voltage-highlight label{display:inline-flex;align-items:center;gap:6px;line-height:18px;font-size:12px;padding:0;margin:0;color:#556b80}
+body.journey-theme .voltage-highlight input[type=checkbox]{position:static;transform:none;align-self:center;flex:none;width:14px;height:14px;min-height:0;margin:0;padding:0;accent-color:#725291}
+body.journey-theme .voltage-highlight select{font-size:12px;width:auto;padding:3px 6px;min-height:26px;margin:0}
+.voltage-test-notes,.voltage-counts{font-size:13px;line-height:1.45}
+.voltage-test-notes p,.voltage-counts p{margin:6px 0}
+.speller-review-grid,.artifact-four-plots,.results-display-plots{overflow-anchor:none}
+body.journey-theme[data-journey-step=summary] #personalResultsBody{padding-top:0!important}
+body.journey-theme[data-journey-step=summary] :is(#savedWritingSession,#savedArtifactSession){padding:16px 24px 0!important;margin-top:0!important;box-sizing:border-box;min-width:0}
+body.journey-theme[data-journey-step=summary] #resultsDevBar button{padding-inline:5px}
+@media(min-width:1060px) and (max-width:1400px){
+ body.journey-theme[data-journey-step=summary] #resultsDevBar button{font-size:11px}
+ body.journey-theme[data-journey-step=summary] #resultsDevBar .activity-category-icon{width:13px;height:13px;margin-right:3px}
+}
+body.journey-theme[data-journey-step=summary] #channelERPs.results-display-plots:not(.saved-condition-spectra):not(.ersp-results):has(canvas[id^="erp-"]){grid-template-columns:repeat(2,minmax(0,1fr))}
+body.journey-theme[data-journey-step=summary] #channelERPs .electrode-result{min-width:0}
+@media(max-width:900px){
+ body.journey-theme[data-journey-step=summary] #channelERPs.results-display-plots:not(.saved-condition-spectra):not(.ersp-results):has(canvas[id^="erp-"]){grid-template-columns:minmax(0,1fr)}
+ body.journey-theme[data-journey-step=summary] #channelERPs .electrode-result{grid-column:1!important;grid-row:auto!important}
+}
+
+.ersp-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ersp-controls select{width:auto;max-width:220px}.ersp-controls label{display:flex;align-items:center;gap:6px;font-size:12px}.ersp-controls input[type=checkbox]{width:auto}.ersp-controls input[type=number]{width:72px}.ersp-electrode{min-width:0}.ersp-electrode canvas{display:block;width:100%}.ersp-electrode h3{font-size:17px}.ersp-electrode p,.ersp-electrode h4{font-size:12px;margin:12px 0 6px}#resultSpectralSwitch{margin:16px 0}.ersp-controls button{font-size:12px;padding:8px 12px}

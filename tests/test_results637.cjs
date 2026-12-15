@@ -1,0 +1,12 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('web/results-spectral.js','utf8');
+let time=500,emit,moves=[],captured=0;
+const ctx={performance:{now:()=>time}};
+vm.runInNewContext(src.slice(src.indexOf('function listenTrialScroll(')),ctx);
+ctx.listenTrialScroll({addEventListener:(name,fn)=>emit=fn},()=>true,dir=>moves.push(dir));
+const wheel=(deltaX,deltaY)=>emit({deltaX,deltaY,target:{closest:()=>true},preventDefault:()=>captured++});
+wheel(10,60);wheel(6,5);wheel(0,12);assert.equal(captured,0);
+wheel(4,0);wheel(2,0);assert.deepEqual(moves,[]);
+wheel(24,0);wheel(30,0);assert.deepEqual(moves,[1]);
+time+=400;wheel(-50,0);assert.deepEqual(moves,[1,-1]);
+console.log('Trial scroll ignores trackpad jitter and retains deliberate lateral gestures.');

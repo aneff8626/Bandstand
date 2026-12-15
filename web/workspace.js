@@ -2,12 +2,15 @@
 const hiddenTraceChannels=new Set();
 let displayFilterKey='',displayFilterTime=-Infinity,displayFilterState=[],displayFilterCache=new Map();
 function displayTrace(trace){
- if(!trace?.times?.length||!$('displayHighPass')?.checked&&!$('displayLowPass')?.checked)return trace;
- const low=Number($('displayLow').value),high=Number($('displayHigh').value),key=`${low}/${high}/${$('displayHighPass').checked}/${$('displayLowPass').checked}`;
+ if(!trace?.times?.length)return trace;
+ const notch=$('spectrumNotch')?.checked!==false;
+ if(notch&&trace.notched)trace={...trace,values:trace.notched};
+ if(!$('displayHighPass')?.checked&&!$('displayLowPass')?.checked)return trace;
+ const low=Number($('displayLow').value),high=Number($('displayHigh').value),key=`${low}/${high}/${$('displayHighPass').checked}/${$('displayLowPass').checked}/${notch}`;
  if(!(low>=.1&&high>low&&high<=30))return trace;
  if(key!==displayFilterKey||trace.times.at(-1)<displayFilterTime){displayFilterKey=key;displayFilterTime=-Infinity;displayFilterState=[];displayFilterCache.clear()}
- // First-order causal high/low pass, applied to the existing 0.1–30 Hz notched trace.
- const values=trace.times.map((t,i)=>{if(t>displayFilterTime){const dt=Number.isFinite(displayFilterTime)?Math.min(.1,t-displayFilterTime):1/128;const hp=1/(1+2*Math.PI*low*dt),lp=1-Math.exp(-2*Math.PI*high*dt);const out=trace.values[i].map((x,ch)=>{if(!Number.isFinite(x)){displayFilterState[ch]=null;return null}const q=displayFilterState[ch]||{x,h:0,l:0};q.h=$('displayHighPass').checked?hp*(q.h+x-q.x):x;q.x=x;q.l=$('displayLowPass').checked?q.l+lp*(q.h-q.l):q.h;displayFilterState[ch]=q;return q.l});displayFilterCache.set(t,out);displayFilterTime=t}return displayFilterCache.get(t)||trace.values[i]});
+ // Display-only first-order causal high/low pass on full-rate raw or notch-only samples.
+ const values=trace.times.map((t,i)=>{if(t>displayFilterTime){const gap=t-displayFilterTime;if(gap>.1)displayFilterState=[];const dt=Number.isFinite(displayFilterTime)?Math.min(.1,gap):1/256;const hp=1/(1+2*Math.PI*low*dt),lp=1-Math.exp(-2*Math.PI*high*dt);const out=trace.values[i].map((x,ch)=>{if(!Number.isFinite(x)){displayFilterState[ch]=null;return null}const q=displayFilterState[ch]||{x,h:0,l:0};q.h=$('displayHighPass').checked?hp*(q.h+x-q.x):x;q.x=x;q.l=$('displayLowPass').checked?q.l+lp*(q.h-q.l):q.h;displayFilterState[ch]=q;return q.l});displayFilterCache.set(t,out);displayFilterTime=t}return displayFilterCache.get(t)||trace.values[i]});
  for(const t of displayFilterCache.keys())if(t<trace.times[0])displayFilterCache.delete(t);
  return {...trace,values};
 }
@@ -37,7 +40,7 @@ function initWorkspace(){
  $('recordSection').querySelector('h2').textContent='Recorded response';$('sessionSummary').textContent='No experiment recorded yet.';
  $('start').textContent='Review & start recording';
  const heading=$('signalPanel').querySelector('.panel-heading');heading.querySelector('p').textContent='Click an electrode name below to hide or restore its trace.';
- const controls=document.createElement('div');controls.className='display-filter-controls';controls.innerHTML='<span class="pill">60 Hz notch · 0.1–30 Hz</span><label><input id="displayHighPass" type="checkbox"> High pass (Hz)<input id="displayLow" type="number" min="0.1" max="29.9" step="0.1" value="1"></label><label><input id="displayLowPass" type="checkbox"> Low pass (Hz)<input id="displayHigh" type="number" min="0.2" max="30" step="0.1" value="30"></label><span id="displayFilterNote" class="muted"></span>';
+ const controls=document.createElement('div');controls.className='display-filter-controls';controls.innerHTML='<label><input id="displayHighPass" type="checkbox" checked> High pass (Hz)<input id="displayLow" type="number" min="0.1" max="29.9" step="0.1" value="1"></label><label><input id="displayLowPass" type="checkbox" checked> Low pass (Hz)<input id="displayHigh" type="number" min="0.2" max="30" step="0.1" value="30"></label><span id="displayFilterNote" class="muted"></span>';
  heading.querySelector('.pill').remove();
  const filters=document.createElement('details');filters.className='signal-disclosure filter-disclosure';const filterSummary=document.createElement('summary');filterSummary.textContent='Filters';filters.append(filterSummary,controls);heading.querySelector('.inline').append(filters);
  const helpRow=document.createElement('div');helpRow.className='signal-help-row';heading.after(helpRow);
@@ -66,22 +69,78 @@ async function refreshResultSessions(){
 }
 function resultLabel(s){return (s.title||s.protocol||'Experiment')+' · '+new Date(s.started*1000).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}
 const axisLimits=new Map();
-function setupAxisDrag(id,low,high,box){
- const el=$(id),key=(selectedResult?.session?.id||state?.session?.id||'')+'/'+id,limits=axisLimits.get(key)||[low,high];
- el.title='Drag either end of the left axis to scale; double-click to reset. Drag across the ERP to select a comparison window.';
- const position=e=>{const r=el.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]},axisHit=(x,y)=>x<=48&&Math.min(Math.abs(y-box.t),Math.abs(y-box.b))<=28;
- el.onpointermove=e=>{const [x,y]=position(e);el.style.cursor=axisHit(x,y)?'grab':el._timeDomain&&x>=box.l&&x<=box.r&&y>=box.t&&y<=box.b?'crosshair':'default'};
- el.onpointerdown=e=>{const [x,y]=position(e),axis=axisHit(x,y),domain=el._timeDomain;
- if(!axis&&(!domain||x<box.l||x>box.r||y<box.t||y>box.b||active))return;
- e.preventDefault();const rect=el.getBoundingClientRect(),upper=Math.abs(y-box.t)<Math.abs(y-box.b),initial=[...limits],startY=e.clientY;
+// The gutter owns scale gestures. The graph interior stays available for
+// time/frequency selection. Keys separate incompatible units on reused canvases.
+function axisTicks(lo,hi){
+ return Array.from({length:5},(_,i)=>Number((lo+(hi-lo)*i/4).toFixed(1)));
+}
+function chartAxis(el,scope,low,high,box,redraw,mode='ends',slot=0){
+ const key=(selectedResult?.session?.id||state?.session?.id||'')+'/'+el.id+'/'+scope;
+ const limits=axisLimits.get(key)||[low,high];
+ if(!el._verticalAxes){
+  el._verticalAxes=[];
+  const hit=e=>{
+   const rect=el.getBoundingClientRect(),vb=el.viewBox?.baseVal;
+   const x=(e.clientX-rect.left)*(vb?.width||el.clientWidth||rect.width||1)/(rect.width||el.clientWidth||1);
+   const sy=(vb?.height||Number(el.dataset?.logicalHeight)||el.clientHeight||rect.height||1)/(rect.height||el.clientHeight||1);
+   const y=(e.clientY-rect.top)*sy;
+   const axis=el._verticalAxes.find(a=>a&&x>=0&&x<a.box.l&&y>=a.box.t-14&&y<=a.box.b+14);
+   return axis&&{...axis,sy,upper:y<=(axis.box.t+axis.box.b)/2};
+  };
+  const moveOver=e=>{
+   if(hit(e)){el.style.cursor='grab';e.stopImmediatePropagation?.()}
+   else if(el.style.cursor==='grab')el.style.cursor='';
+  };
+  const start=e=>{
+   const a=hit(e);if(!a||e.button>0)return;
+   e.preventDefault();e.stopImmediatePropagation?.();
+   const origin=e.clientY,[lo,hi]=a.limits,span=hi-lo;
+   const previous=document.body.style.cursor;
+   document.body.style.cursor='grabbing';
+   // Listen in capture phase, before the gutter suppresses plot hover events.
+   const move=ev=>{
+    const distance=(ev.clientY-origin)*a.sy/Math.max(1,a.box.b-a.box.t);
+    const factor=Math.exp(Math.max(-5,Math.min(5,(a.upper?1:-1)*distance*1.6)));
+    const next=Math.max(1e-6,Math.min(1e9,span*factor));
+    const bounds=a.mode==='symmetric'?[-next/2,next/2]:a.mode==='positive'?[0,next]:
+       a.upper?[lo,lo+next]:[hi-next,hi];
+    axisLimits.set(a.key,bounds);if(axisLimits.size>256)axisLimits.delete(axisLimits.keys().next().value);
+    a.redraw();
+   };
+   const finish=()=>{
+    window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',finish);
+    window.removeEventListener('pointercancel',finish);window.removeEventListener('blur',finish);
+    document.body.style.cursor=previous;
+   };
+   window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',finish);
+   window.addEventListener('pointercancel',finish);window.addEventListener('blur',finish);
+  };
+  const reset=e=>{const a=hit(e);if(!a)return;e.preventDefault();e.stopImmediatePropagation?.();axisLimits.delete(a.key);a.redraw()};
+  el.addEventListener('pointermove',moveOver,true);
+  el.addEventListener('pointerdown',start,true);
+  el.addEventListener('dblclick',reset,true);
+  el.style.touchAction='none';
+ }
+ el._verticalAxes[slot]={key,limits,box,redraw,mode};
+ return limits;
+}
+function setupAxisDrag(id,low,high,box,scope=''){
+ const el=$(id),limits=chartAxis(el,scope,low,high,box,()=>el._redraw?.());
+ el.title='Drag the left axis to scale. Double-click the axis to reset.';
+ const position=e=>{const r=el.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
+ el.onpointermove=e=>{const [x,y]=position(e);el.style.cursor=el._timeDomain&&x>=box.l&&x<=box.r&&y>=box.t&&y<=box.b?'crosshair':'default'};
+ el.onpointerdown=e=>{
+ const [x,y]=position(e),domain=el._timeDomain;
+ if(!domain||x<box.l||x>box.r||y<box.t||y>box.b||active)return;
+ e.preventDefault();const rect=el.getBoundingClientRect();
  const ms=px=>Math.max(-200,Math.min(800,Math.round((domain[0]+(px-box.l)/(box.r-box.l)*(domain[1]-domain[0]))*1000)));
- const anchor=axis?0:ms(x);let lastUpdate=0,moved=false;if(!axis)reviewChannel=el._reviewChannel||null;
- document.body.style.cursor=axis?'grabbing':'crosshair';
- const move=event=>{if(axis){const delta=(startY-event.clientY)*(initial[1]-initial[0])/(box.b-box.t);axisLimits.set(key,upper?[initial[0],Math.max(initial[0]+.1,initial[1]+delta)]:[Math.min(initial[1]-.1,initial[0]+delta),initial[1]]);el._redraw?.()}else{const end=ms(event.clientX-rect.left),lo=Math.min(anchor,end),hi=Math.max(anchor,end);if(hi-lo<8)return;moved=true;$('reviewStart').value=lo;$('reviewEnd').value=hi;previewReviewWindow=[lo/1000,hi/1000];document.querySelectorAll('#channelERPs canvas').forEach(c=>c._redraw?.());if(performance.now()-lastUpdate>120){lastUpdate=performance.now();updateReviewWindow()}}};
- const finish=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',finish);window.removeEventListener('pointercancel',finish);document.body.style.cursor='';if(!axis){if(!moved){$('reviewStart').value=anchor;$('reviewEnd').value=anchor;}updateReviewWindow();previewReviewWindow=null}};
+ const anchor=ms(x);let lastUpdate=0,moved=false;reviewChannel=el._reviewChannel||null;
+ document.body.style.cursor='crosshair';
+ const move=event=>{const end=ms(event.clientX-rect.left),lo=Math.min(anchor,end),hi=Math.max(anchor,end);if(hi-lo<8)return;moved=true;$('reviewStart').value=lo;$('reviewEnd').value=hi;previewReviewWindow=[lo/1000,hi/1000];document.querySelectorAll('#channelERPs canvas').forEach(c=>c._redraw?.());if(performance.now()-lastUpdate>120){lastUpdate=performance.now();updateReviewWindow()}};
+ const finish=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',finish);window.removeEventListener('pointercancel',finish);document.body.style.cursor='';if(!moved){$('reviewStart').value=anchor;$('reviewEnd').value=anchor;}updateReviewWindow();previewReviewWindow=null};
  window.addEventListener('pointermove',move);window.addEventListener('pointerup',finish);window.addEventListener('pointercancel',finish);
  };
- el.ondblclick=()=>{axisLimits.delete(key);el._redraw?.()};return limits;
+ return limits;
 }
 let previewReviewWindow=null,reviewChannel=null;
 let reviewRequest=0,reviewTimer;

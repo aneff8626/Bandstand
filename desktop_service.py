@@ -29,15 +29,17 @@ def dispatch(path,body):
         return enrollment(body if body else None)
     if path=='bluetooth_native':
         with engine.lock:
-            if body.get('type')=='motion': engine.ingest_motion(body)
+            if body.get('type')=='battery': engine.ingest_battery(body)
+            elif body.get('type')=='motion': engine.ingest_motion(body)
             elif body.get('type')=='status':
                 engine.live_status=body
+                if body.get('state') not in ('connected','streaming'):engine.battery=None
                 if engine.source=='live':
                     if body.get('state')=='connecting':
                         for rows in engine.motion_samples.values(): rows.clear()
                         from engine import PacketAssembler
                         from analysis import Filters
-                        engine.typing.stop('Headset reconnected')
+                        engine.typing.signal_interrupted('Headset reconnecting')
                         if engine.personal.current:engine.personal.finish('Headset reconnected')
                         if engine.session and engine.session['running']: engine.stop('headset reconnected')
                         engine.assembler=PacketAssembler(engine.ingest); engine.filters=Filters(); engine.notch=Filters(notch_only=True)
@@ -46,12 +48,22 @@ def dispatch(path,body):
             elif body.get('type')=='packet' and engine.source=='live': engine.assembler.add(body)
         return {}
     if path.startswith('typing/'):return engine.typing_request(path,body)
+    if path in ('developer/history','developer/explore'):
+        from artifact_explorer import artifact_history
+        from artifact_results import artifact_result
+        return artifact_history(engine.developer.root) if path.endswith('history') else artifact_result(engine.developer.root,body)
+    if path=='developer/annotation-model':
+        from artifact_personalization import request as annotation_request
+        return annotation_request(engine,body)
+    if path=='developer/live':
+        with engine.lock:return engine.developer.live_results(body.get('id'),body.get('selection'))
     if path=='developer/start':
         with engine.lock:
             if engine.personal.current:raise ValueError('Finish the personal activity first.')
             if engine.typing.running:raise ValueError('Stop typing recording first.')
             if not engine.times or time.time()-engine.times[-1]>1: raise ValueError('Connect a live headset first.')
-            return engine.developer.start(body.get('action'),engine.source,bool(engine.session and engine.session['running']))
+            from artifact_personalization import select_participant
+            return engine.developer.start(body.get('action'),engine.source,bool(engine.session and engine.session['running']),metadata=body.get('participant'),guided=body.get('presentation') if body.get('presentation') in ('identification-v6','identification-v5','identification-v4','grouped-v3') else body.get('presentation')=='guided-v2',reading_seconds=body.get('reading_seconds',0),annotation_profile=select_participant(engine,body.get('participant')))
     if path=='developer/cue':
         with engine.lock: return engine.developer.cue(body)
     if path=='developer/stop':
@@ -77,6 +89,9 @@ def dispatch(path,body):
     if path=='sessions/delete':
         from session_store import delete_session
         return delete_session(engine,body,DATA_ROOT)
+    if path.startswith('ersp/'):
+        from ersp import request_ersp
+        return request_ersp(engine,path)
     if path.startswith('point-statistics/'):
         from point_statistics import request_point_statistics
         return request_point_statistics(engine,path)
@@ -106,6 +121,18 @@ def dispatch(path,body):
         return {'message':'Saved to '+str(dest),'file':str(dest)}
     raise ValueError('Unknown request')
 
+# A separate process owns saved artifact FFT/ERSP work. Its replies may arrive out
+# of order; the existing request IDs route them to the matching UI promises.
+from artifact_worker import ArtifactWorker
+import threading
+artifact_worker=ArtifactWorker()
+reply_lock=threading.Lock()
+def send_reply(line):
+    with reply_lock:print(line,flush=True)
+def artifact_finished(future,request_id):
+    try:send_reply(future.result())
+    except Exception as exc:send_reply(dumps({'id':request_id,'error':str(exc)}))
+
 # Consented ERP uploads retry in the background; failures never affect recording.
 try:
     from accounts import start_outbox; start_outbox()
@@ -114,14 +141,25 @@ try:
     for line in sys.stdin:
         try:
             request=json.loads(line)
+            saved_path=request['path'].split('?')[0].split('/')
+            saved_request=request['path'].startswith(('results/','ersp/')) and len(saved_path)>1 and (not engine.session or saved_path[1]!=engine.session.get('id'))
+            speller_review=request['path']=='speller' and (request.get('body') or {}).get('action') in ('review-trial','timewise')
+            schedule_test=request['path'].startswith('point-statistics/') and 'test=schedule' in request['path']
+            if request['path'] in ('developer/explore','developer/personalize') or saved_request or speller_review or schedule_test:
+                if request['path']=='developer/personalize' and (engine.developer.current or engine.typing.running or engine.personal.current or engine.session and engine.session.get('running')):raise ValueError('Finish recording before evaluating personalization.')
+                update_guard.check(request['path'])
+                future=artifact_worker.submit({'id':request['id'],'path':request['path'],'root':str(engine.developer.root),'body':request.get('body') or {}})
+                future.add_done_callback(lambda job,ident=request['id']:artifact_finished(job,ident))
+                continue
             result=dispatch(request['path'],request.get('body'))
-            if request['id'] >= 0: print(dumps({'id':request['id'],'result':result}),flush=True)
+            if request['id'] >= 0: send_reply(dumps({'id':request['id'],'result':result}))
             if development_refresh.restart:
                 os.execve(sys.executable,[sys.executable,str(Path(__file__).resolve())],os.environ.copy())
         except Exception as e:
             traceback.print_exc(file=sys.stderr)
-            print(dumps({'id':request.get('id'),'error':str(e)}),flush=True)
+            send_reply(dumps({'id':request.get('id'),'error':str(e)}))
 finally:
+    artifact_worker.close()
     engine.typing.stop('Desktop closed')
     engine.developer.finish(cancel=True)
     engine.stop('desktop closed')

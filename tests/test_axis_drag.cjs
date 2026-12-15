@@ -1,2 +1,25 @@
-const fs=require('fs'),vm=require('vm'),assert=require('assert');const s=fs.readFileSync(__dirname+'/../web/workspace.js','utf8'),events={};const el={style:{},getBoundingClientRect:()=>({left:0,top:0}),_redraw(){}};const nodes={reviewStart:{},reviewEnd:{}};let updates=0;const box={$:id=>nodes[id]||el,selectedResult:null,state:{session:{id:'test'}},active:false,performance:{now:()=>1000},updateReviewWindow:()=>updates++,document:{body:{style:{}},querySelectorAll:()=>[]},window:{addEventListener:(k,f)=>events[k]=f,removeEventListener:k=>delete events[k]}};vm.createContext(box);vm.runInContext(s.slice(s.indexOf('const axisLimits='),s.indexOf('let reviewRequest=')),box);
-box.setupAxisDrag('a',-10,10,{l:45,r:545,t:20,b:220});el.onpointermove({clientX:10,clientY:20});assert.equal(el.style.cursor,'grab');el.onpointerdown({clientX:10,clientY:20,preventDefault(){}});events.pointermove({clientY:0});assert.deepEqual(Array.from(box.setupAxisDrag('a',-10,10,{l:45,r:545,t:20,b:220})),[-10,12]);events.pointerup();el.ondblclick();assert.deepEqual(Array.from(box.setupAxisDrag('a',-10,10,{l:45,r:545,t:20,b:220})),[-10,10]);el._timeDomain=[-.2,.8];el.onpointerdown({clientX:295,clientY:100,preventDefault(){}});events.pointermove({clientX:395,clientY:100});assert.equal(nodes.reviewStart.value,300);assert.equal(nodes.reviewEnd.value,500);assert.equal(updates,1);events.pointerup();assert.equal(updates,2);console.log('Hand cursor, axis scaling/reset, chart selection and automatic updates passed.');
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const s=fs.readFileSync('web/workspace.js','utf8'),events={},capture={},capturing={};
+const el={style:{},getBoundingClientRect:()=>({left:0,top:0,width:560,height:245}),_redraw(){},
+ addEventListener:(k,f)=>capture[k]=f};
+const nodes={reviewStart:{},reviewEnd:{}};let updates=0;
+const box={$:id=>nodes[id]||el,selectedResult:null,state:{session:{id:'test'}},active:false,performance:{now:()=>1000},updateReviewWindow:()=>updates++,document:{body:{style:{}},querySelectorAll:()=>[]},window:{addEventListener:(k,f,c=false)=>{events[k]=f;capturing[k]=c},removeEventListener:(k,f,c=false)=>{if(capturing[k]===c)delete events[k]}}};
+vm.createContext(box);vm.runInContext(s.slice(s.indexOf('const axisLimits='),s.indexOf('let reviewRequest=')),box);
+const bounds={l:45,r:545,t:20,b:220},scale=()=>Array.from(box.setupAxisDrag('a',-10,10,bounds));
+const ev=(y,x=10)=>({clientX:x,clientY:y,preventDefault(){},stopImmediatePropagation(){}});
+scale();capture.pointermove(ev(20));assert.equal(el.style.cursor,'grab');
+for(const [start,stop,larger] of [[20,40,true],[20,0,false],[220,200,true],[220,240,false]]){
+ capture.pointerdown(ev(start));// Model DOM capture before the gutter stops propagation to prevent selection.
+ const e=ev(stop);let stopped=false;e.stopImmediatePropagation=()=>{stopped=true};
+ if(capturing.pointermove)events.pointermove(e);
+ capture.pointermove(e);
+ if(!stopped&&!capturing.pointermove)events.pointermove(e);
+ events.pointerup();assert(!events.pointermove);
+ const [lo,hi]=scale();assert.equal(hi-lo>20,larger);assert.equal(start===20?lo:hi,start===20?-10:10);
+ capture.dblclick(ev(start));assert.deepEqual(scale(),[-10,10]);
+}
+el._timeDomain=[-.2,.8];capture.pointerdown(ev(100,295));assert(!events.pointermove);
+el.onpointerdown(ev(100,295));events.pointermove(ev(100,395));assert.equal(nodes.reviewStart.value,300);assert.equal(nodes.reviewEnd.value,500);assert.equal(updates,1);events.pointerup();assert.equal(updates,2);
+box.active=true;capture.pointerdown(ev(20));events.pointermove(ev(85));events.pointerup();assert(scale()[1]>10);
+assert.deepEqual(Array.from(box.chartAxis(el,'dB',1,2,bounds,()=>{})),[1,2]);
+console.log('Both ends of the scale, reset, separate units and time selection passed');

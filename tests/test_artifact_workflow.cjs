@@ -1,0 +1,21 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,{classList:{toggle(){}},style:{},setAttribute(){},value:'',hidden:false,disabled:false,textContent:'',getAnimations:()=>[],animate:()=>{}});return nodes.get(id)};
+const ctx={console,requestAnimationFrame:fn=>fn(),performance:{now:()=>5000},window:{addEventListener:()=>{}},$:node,document:{querySelectorAll:()=>[],body:{dataset:{area:'trainer'}}},matchMedia:()=>({matches:true}),state:{source:'live',stale:false,developer:{}},developerBusy:false,developerCueKey:'',developerLast:'',active:false,personalBusy:false,audioCtx:{state:'running',currentTime:0,resume:async()=>{}},syncClock:async()=>{},cancelDeveloperGuidance:()=>{},journeySetStep:()=>{},toast:m=>{throw Error(m)},chosenActivityTitle:'',journeyStep:'run',drawTrace:()=>{},developerBeep:()=>{},now:()=>108,api:async()=>{}};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync('web/artifact-training.js','utf8'),ctx);
+vm.runInContext('drawArtifactBranches=()=>{};drawArtifactTimeline=()=>{};refreshArtifactLiveResults=async()=>{};artifactPersonalizationDialog=async()=>{}',ctx);
+(async()=>{
+ for(const value of [null,undefined,'',17])assert.equal(ctx.artifactLabel(value),'Unlabelled artifact');
+ assert.equal(ctx.artifactLabel('look_left'),'Eyes · left');
+ node('artifactSubject').value='fixture';node('artifactExperiment').value='';
+ const capture={id:'fixture-capture',action:'blink',action_onset:108,ends:109,cues:[{index:0,onset:108,label:'Blink',active:true,transition:true}]};
+ ctx.api=async(path,body)=>{assert.equal(path,'developer/start');assert.equal(body.participant.subject_id,'fixture');ctx.state={source:'live',stale:false,developer:{capture:null}};return {recording:true,capture}};
+ vm.runInContext("artifactSelection='blink';artifactIntroStarted=0",ctx);await vm.runInContext('startArtifactExample()',ctx);
+ assert.equal(ctx.state.developer.capture.id,capture.id);assert.equal(vm.runInContext('artifactSeenCapture',ctx),capture.id);
+ const requests=[];ctx.api=async(path,body)=>requests.push({path,body});
+ ctx.now=()=>106;vm.runInContext('drawArtifactTrainerCue()',ctx);assert.equal(node('developerCue').textContent,'Ready');
+ ctx.now=()=>107;vm.runInContext('drawArtifactTrainerCue()',ctx);assert.equal(node('developerCue').textContent,'Set');
+ ctx.now=()=>108;vm.runInContext('drawArtifactTrainerCue()',ctx);assert.equal(node('developerCue').textContent,'Blink');
+ vm.runInContext('drawArtifactTrainerCue()',ctx);assert.equal(requests.length,1);assert.equal(requests[0].body.displayed_at,108);
+ ctx.state.developer={recording:false,last:{id:capture.id,cancelled:false}};vm.runInContext('renderArtifactTrainer()',ctx);assert.equal(node('developerCue').textContent,'Finished');
+ console.log('Concurrent polling, cue order, observed onset once, and completion passed');
+})().catch(e=>{console.error(e);process.exitCode=1});

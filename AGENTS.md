@@ -1,0 +1,1 @@
+When asked to update an activity’s Results display, apply matching changes across its activity category and to shared patterns in other categories where appropriate. Preserve differences required by the data or the conventions of each analysis. Use the same renderer in Results dev mode and Browse individual sessions.

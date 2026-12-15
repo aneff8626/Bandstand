@@ -1,0 +1,20 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,{value:'',hidden:false,readOnly:true,disabled:false,textContent:'',focus:()=>{},setSelectionRange:()=>{}});return nodes.get(id)};
+const ctx={console,Date,setTimeout,clearTimeout,$:node,state:{source:'live',stale:false,typing:{running:false},developer:{}},typingStarting:false,active:false,personalBusy:false,typingDocTimer:null,chooseTypingMode:()=>{},updateTypingMode:()=>{},ensureWritingEEG:async()=>true,syncClock:async()=>{},now:()=>100,renderTyping:()=>{},journeySetStep:()=>{},typingEvent:async()=>{},toast:()=>{},api:async()=>{}};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync('web/writing-semantics.js','utf8'),ctx);
+const status=(d,stale=false,feed={})=>ctx.writingInferenceStatus(d,stale,feed);
+assert.match(status({running:true,decoder:{reason:'Collecting phrases'}}).note,/Recording/);
+assert.doesNotMatch(status({running:true}).note,/Start recording/);
+assert.equal(status({running:true},true).stale,true);
+assert.match(status({running:true},true).note,/EEG interrupted.*resume automatically/);
+assert.match(status({running:true,session:{source:'simulation'}}).note,/Synthetic/);
+const now=Date.now()/1000,d={running:true,prediction:{generated_at:now,candidates:[{}]}};
+assert.equal(status(d,false,{current:{time:now}}).stale,false);
+assert.equal(status(d,false,{current:{time:now-40}}).stale,true);
+const src=fs.readFileSync('web/typing.js','utf8');vm.runInContext(src.slice(src.indexOf('async function startWriting('),src.indexOf("$('typingStart').hidden=true;")),ctx);
+(async()=>{
+ node('typingHistory').value='30';node('typingDelay').value='0';const recording={running:true,session:{id:'test',capture:'editor'}};
+ ctx.api=async(path)=>{assert.equal(path,'typing/start');ctx.state={source:'live',stale:false,typing:{running:false},developer:{}};return recording};
+ await ctx.startWriting('editor');assert.equal(ctx.state.typing,recording);assert.equal(node('writingEditor').readOnly,false);assert.equal(ctx.typingStarting,false);
+ console.log('Recording-state race, active/stale/synthetic inference copy, and match freshness passed');
+})().catch(e=>{console.error(e);process.exitCode=1});

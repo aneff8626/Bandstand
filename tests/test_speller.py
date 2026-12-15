@@ -63,7 +63,7 @@ class AdaptiveSpellerTests(unittest.TestCase):
         from unittest.mock import patch
         from types import SimpleNamespace
         import threading,copy
-        e=SimpleNamespace(lock=threading.RLock(),session={'protocol':'speller'},trials=[],events=[],source='simulation',speller_model={'test':True},process_pending=lambda:None)
+        e=SimpleNamespace(lock=threading.RLock(),session={'protocol':'speller','id':'run','running':True},trials=[],events=[],source='simulation',speller_model={'test':True},process_pending=lambda:None)
         saved=[];e.save_metadata=lambda:saved.append(copy.deepcopy(e.session))
         def event(value):e.events.append(value);e.save_metadata()
         e.event=event
@@ -73,10 +73,54 @@ class AdaptiveSpellerTests(unittest.TestCase):
             self.assertEqual(request(e,dict(action='predict',group=9))['text'],'AA')
             self.assertEqual(len(e.session['speller_history']),2)
             self.assertEqual(saved[-1]['speller_text'],'AA')
+            def rate(group,correct,sid='run'):
+                return request(e,dict(action='rate-letter',session_id=sid,group=group,correct=correct))
+            rate(9,False)
+            rate(8,True)
+            self.assertEqual([p['user_correct'] for p in saved[-1]['speller_history']],[True,False])
+            self.assertEqual(rate(9,True)['text'],'AA')
+            self.assertTrue(saved[-1]['speller_history'][1]['user_correct'])
+            for args in [(8,1),(8,True,'old'),(None,False),(10,True)]:
+                with self.assertRaises(ValueError):rate(*args)
+            with patch.object(e,'save_metadata',side_effect=OSError()):
+                with self.assertRaises(OSError):rate(9,False)
+            self.assertTrue(e.session['speller_history'][1]['user_correct'])
             self.assertEqual(request(e,dict(action='delete'))['text'],'A')
             self.assertEqual(request(e,dict(action='predict',group=9))['text'],'A')
             self.assertEqual(len(e.session['speller_history']),1)
             self.assertEqual(request(e,dict(action='status'))['text'],'A')
+
+            with self.assertRaises(ValueError):rate(9,True)
+            e.session['running']=False
+            with self.assertRaises(ValueError):rate(8,True)
+
+    def test_late_letter_groups_bounded_by_planned_flashes(self):
+        import tempfile,threading
+        from pathlib import Path
+        from engine import Engine
+        with tempfile.TemporaryDirectory() as directory:
+            e=Engine.__new__(Engine)
+            e.session=dict(running=True,protocol='speller',trials_planned=2400,conditions=['Other','Cued'])
+            e.lock=threading.RLock();e.pending=[];e.events=[];e.source='simulation'
+            e.session_directory=lambda:Path(directory)
+            e.save_metadata=lambda:None
+            def emit(group,index,phase,target=None):
+                return e.event(dict(kind='stimulus',index=index,condition_index=0,
+                    speller=dict(phase=phase,group=group,line=1,target=target)))
+            self.assertEqual(emit(16,960,'calibration',0)['index'],960)
+            self.assertEqual(emit(39,2399,'spelling')['index'],2399)
+            with self.assertRaises(ValueError):emit(40,2398,'spelling')
+
+    def test_flash_markers_use_recorded_onsets_and_respect_pauses(self):
+        from speller import flash_offsets
+        events=[dict(kind='stimulus',index=i,onset=t,speller=dict(phase='calibration'))
+                for i,t in enumerate([0,.31,.62,2,2.29,2.58])]
+        events.insert(2,dict(kind='note',onset=.32))
+        events.append(dict(kind='stimulus',index=6,onset=2.88,speller=dict(phase='spelling')))
+        self.assertEqual(flash_offsets(events,0),[.31,.62])
+        self.assertEqual(flash_offsets(events,2),[])
+        self.assertEqual(flash_offsets(events,5),[])
+        self.assertEqual(flash_offsets(events),[.3,.6])
 
     def test_window_selection_is_refit_inside_each_validation_fold(self):
         from speller import request,fit as real_fit
@@ -104,7 +148,7 @@ class SpellerResultWindowTests(unittest.TestCase):
         e=Engine.__new__(Engine);e.lock=threading.RLock();e.events=[];e.pending=[];e.revision=0;e.cache_revision=None
         e.session=dict(id='abc',protocol='speller',mode='erp',channels=['TP9','AF8'],conditions=['Other','Cued'],minimum=10,metric='mean',window=[.3,.5],speller_windows_ms={'TP9':[100,300],'AF8':[500,700]})
         times=np.arange(-.2,.801,.01);wave=np.where((times>=.1)&(times<.3),2,np.where((times>=.5)&(times<.7),7,0))
-        e.trials=[dict(index=i,speller={'phase':'calibration'},times=times.tolist(),condition_index=i%2,condition='test',accepted=True,wave=wave.tolist(),feature=-999,tf=None,reasons=[],channel_trials={ch:dict(accepted=True,feature=-999,wave=wave.tolist(),reasons=[]) for ch in ['TP9','AF8']}) for i in range(24)]
+        e.trials=[dict(index=i,speller={'phase':'calibration','group':i//2},times=times.tolist(),condition_index=i%2,condition='test',accepted=True,wave=wave.tolist(),feature=-999,tf=None,reasons=[],channel_trials={ch:dict(accepted=True,feature=-999,wave=wave.tolist(),reasons=[]) for ch in ['TP9','AF8']}) for i in range(24)]
         a=e.analysis()['channels'];self.assertEqual(a['TP9']['window'],[.1,.3]);self.assertEqual(a['AF8']['window'],[.5,.7])
         self.assertAlmostEqual(a['TP9']['groups'][0]['mean'],2);self.assertAlmostEqual(a['AF8']['groups'][0]['mean'],7)
         self.assertFalse(a['TP9']['stats']['ready'])

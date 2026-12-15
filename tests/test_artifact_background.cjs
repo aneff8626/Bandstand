@@ -1,0 +1,10 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const idle=[],delayed=[],ctx={window:{addEventListener(){}},document:{hidden:false,body:{classList:{contains:()=>true}}},journeyStep:'summary',state:{developer:{recording:false}},active:false,personalBusy:false,requestIdleCallback:f=>idle.push(f),setTimeout:f=>delayed.push(f)};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync('web/artifact-training.js','utf8'),ctx);
+let warmed=0;ctx.ensureArtifactTF=background=>{assert.equal(background,true);warmed++};
+ctx.scheduleArtifactWarmup(0);assert.equal(warmed,0);idle.shift()();assert.equal(warmed,1);
+ctx.state.developer.recording=true;ctx.scheduleArtifactWarmup(0);idle.shift()();assert.equal(warmed,1);assert.equal(delayed.length,1);
+ctx.state.developer.recording=false;delayed.shift()();idle.shift()();assert.equal(warmed,2);
+ctx.scheduleArtifactWarmup(0);ctx.journeyStep='run';idle.shift()();assert.equal(warmed,2);
+assert.match(fs.readFileSync('web/app.js','utf8'),/if\(artifactRun\)\{drawDeveloperCue\(\)\}else\{drawTrace\(\)/);
+console.log('ERSP warms during idle; new work deferred during recording; navigation cancels stale warmup; artifact Run skips hidden plots');

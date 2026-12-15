@@ -8,6 +8,8 @@ def rolling_spectra(times, values, fs=256):
     t, x = np.asarray(times), np.asarray(values, dtype=float)
     if len(t) < 2*fs or x.ndim != 2:
         return {}
+    f = np.fft.rfftfreq(2*fs, 1/fs)
+    keep = (f >= 1) & (f <= fs/2)
     result = {}
     for seconds in WINDOWS:
         take = t >= t[-1] - seconds + .5/fs
@@ -29,7 +31,16 @@ def rolling_spectra(times, values, fs=256):
                 channels.append(None)
                 continue
             power = np.mean(segments, axis=0)
-            keep = (f >= 1) & (f <= 40)
+            keep = (f >= 1) & (f <= fs/2)
             channels.append(dict(psd=power[keep].tolist(), bands=[float(np.sum(power[(f>=lo)&(f<hi)])*(f[1]-f[0])) for _,lo,hi in BANDS], segments=len(segments)))
-        result[str(seconds)] = dict(frequencies=np.arange(1,40.5,.5).tolist(), channels=channels, duration=min(seconds,float(t[-1]-tt[0]+1/fs)))
+        result[str(seconds)] = dict(frequencies=f[keep].tolist(), channels=channels, duration=min(seconds,float(t[-1]-tt[0]+1/fs)))
+    return result
+
+
+def monitor_spectra(times, notched, raw, fs=256):
+    """Expose both display inputs without changing acquisition or analysis filters."""
+    result = rolling_spectra(times, notched, fs)
+    unnotched = rolling_spectra(times, raw, fs)
+    for seconds, entry in result.items():
+        entry['raw_channels'] = unnotched.get(seconds, {}).get('channels', [])
     return result

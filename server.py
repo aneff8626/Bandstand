@@ -36,6 +36,9 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/sessions':
                 from session_store import saved_sessions
                 return self.send(200,dumps(saved_sessions(DATA_ROOT)))
+            if path.startswith('/api/ersp/'):
+                from ersp import request_ersp
+                return self.send(200,dumps(request_ersp(engine,self.path)))
             if path.startswith('/api/point-statistics/'):
                 from point_statistics import request_point_statistics
                 return self.send(200,dumps(request_point_statistics(engine,self.path)))
@@ -99,6 +102,34 @@ class Handler(BaseHTTPRequestHandler):
                 from session_store import delete_session
                 result=delete_session(engine,body,DATA_ROOT)
             elif path=='/api/source': engine.switch_source(body['source']); result={'ok':True}
+            elif path.startswith('/api/developer/'):
+                from artifact_explorer import artifact_history
+                from artifact_results import artifact_result
+                action=path.rsplit('/',1)[-1]
+                if action=='annotation-model':
+                    from artifact_personalization import request as annotation_request
+                    result=annotation_request(engine,body)
+                elif action=='personalize':
+                    if engine.developer.current or engine.typing.running or engine.personal.current or engine.session and engine.session.get('running'):raise ValueError('Finish recording before evaluating personalization.')
+                    from artifact_worker import ArtifactWorker
+                    if not hasattr(engine,'artifact_personal_worker'):engine.artifact_personal_worker=ArtifactWorker()
+                    reply=json.loads(engine.artifact_personal_worker.submit({'id':0,'path':'developer/personalize','root':str(engine.developer.root),'body':body}).result())
+                    if 'error' in reply:raise ValueError(reply['error'])
+                    result=reply['result']
+                elif action=='explore':
+                    result=artifact_result(engine.developer.root,body)
+                else:
+                    with engine.lock:
+                        if action=='history':result=artifact_history(engine.developer.root)
+                        elif action=='live':result=engine.developer.live_results(body.get('id'),body.get('selection'))
+                        elif action=='start':
+                            if engine.personal.current or engine.typing.running:raise ValueError('Finish the current activity first.')
+                            if not engine.times or time.time()-engine.times[-1]>1:raise ValueError('Connect a live headset first.')
+                            from artifact_personalization import select_participant
+                            result=engine.developer.start(body.get('action'),engine.source,bool(engine.session and engine.session['running']),metadata=body.get('participant'),guided=body.get('presentation') if body.get('presentation') in ('identification-v6','identification-v5','identification-v4','grouped-v3') else body.get('presentation')=='guided-v2',reading_seconds=body.get('reading_seconds',0),annotation_profile=select_participant(engine,body.get('participant')))
+                        elif action=='cue':result=engine.developer.cue(body)
+                        elif action=='stop':result=engine.developer.finish(cancel=body.get('cancel',True))
+                        else:raise ValueError('Unknown artifact request')
             elif path.startswith('/api/typing/'):result=engine.typing_request(path[5:],body)
             elif path=='/api/speller':
                 from speller import request

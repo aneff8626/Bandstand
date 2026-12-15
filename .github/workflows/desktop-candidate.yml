@@ -32,7 +32,7 @@ jobs:
           echo "BANDSTAND_DATA_DIR=$RUNNER_TEMP/test-data" >> "$GITHUB_ENV"
           uv python install 3.12
           uv venv --python 3.12
-          uv pip install -r requirements.txt
+          uv pip install -r requirements.txt 'scipy>=1.13,<2'
       - run: .venv/bin/python -m unittest discover -s tests
       - run: node --test tests/*.cjs
       - run: .venv/bin/python scripts/prepare_public_model.py

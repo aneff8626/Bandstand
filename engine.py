@@ -1,11 +1,13 @@
 from private_storage import DATA_ROOT
+from preview_storage import preview_root,recording_directory
 import csv, io, json, math, os, random, subprocess, threading, time, uuid, zipfile
 from pathlib import Path
 from collections import deque, Counter
 import numpy as np
 from tf_analysis import channel_windows,summarize_tf
-from analysis import FS, CHANNELS, DEFAULT_THRESHOLDS, ERP_THRESHOLDS, Filters, artifacts, compare, summarize, bandpower, time_frequency, behavior_summary
+from analysis import FS, CHANNELS, DEFAULT_THRESHOLDS, ERP_THRESHOLDS, Filters, artifacts, compare, summarize, bandpower, band_weights, time_frequency, behavior_summary
 from protocols import PROTOCOLS, SOURCES
+from speller_statistics import calibration_flashes, flash_summary, paired_means, block_summary
 
 ROOT=Path(__file__).resolve().parent
 
@@ -98,9 +100,11 @@ class Engine:
         from developer_capture import DeveloperCapture
         self.developer=DeveloperCapture(ROOT, data_dir=DATA_ROOT)
         from typing_lab import TypingLab
-        self.typing=TypingLab(ROOT, data_dir=DATA_ROOT)
-        profile_path=DATA_ROOT/'artifact_profile.json'
-        self.artifact_profile=json.loads(profile_path.read_text()) if profile_path.exists() else None
+        self.typing=TypingLab(ROOT, data_dir=DATA_ROOT); self.typing_sources={'live':self.typing}; self.battery=None
+        from artifact_personalization import load_active
+        self.artifact_profile=load_active(DATA_ROOT)
+    def session_directory(self):
+        return recording_directory(DATA_ROOT,self.session,archived=getattr(self,"readonly_saved",False))
     def start(self):
         if os.environ.get("MUSE_NATIVE_BLUETOOTH") != "1":
             threading.Thread(target=self.bridge_loop,daemon=True).start()
@@ -147,9 +151,11 @@ class Engine:
                         p=json.loads(line)
                         with self.lock:
                             if not self.bridge_enabled.is_set():continue
-                            if p.get('type')=='status':
+                            if p.get('type')=='battery':self.ingest_battery(p)
+                            elif p.get('type')=='status':
+                                if p.get('state') not in ('connected','streaming'):self.battery=None
                                 if p.get('state')=='connecting' and self.source=='live':
-                                    self.typing.stop('Headset reconnected')
+                                    self.typing.signal_interrupted('Headset reconnecting')
                                     if self.session and self.session['running']: self.stop('headset reconnected; start a new session')
                                     self.assembler=PacketAssembler(self.ingest); self.filters=Filters(); self.notch=Filters(notch_only=True)
                                     self.times.clear(); self.raw.clear(); self.filtered.clear(); self.spectral.clear()
@@ -195,7 +201,7 @@ class Engine:
             if self.developer.current: raise ValueError('Finish developer calibration before changing source.')
             if self.session and self.session['running']: raise ValueError('End the current session before changing source')
             if source=='simulation' and hasattr(self,'windows_bluetooth'):self.windows_bluetooth.disconnect()
-            self.source=source; self.artifact_regions.clear(); self.open_artifact_regions.clear(); self.artifact_region_time=None; [v.clear() for v in self.motion_samples.values()]; self.times.clear(); self.raw.clear(); self.filtered.clear(); self.filters=Filters(); self.notch=Filters(notch_only=True); self.spectral.clear(); self.quality=[]; self.band=None
+            self.source=source; self.battery=None; self.artifact_regions.clear(); self.open_artifact_regions.clear(); self.artifact_region_time=None; [v.clear() for v in self.motion_samples.values()]; self.times.clear(); self.raw.clear(); self.filtered.clear(); self.filters=Filters(); self.notch=Filters(notch_only=True); self.spectral.clear(); self.quality=[]; self.band=None
             self.assembler=PacketAssembler(self.ingest)
             self.status={'state':'simulation','message':'SIMULATED EEG • No headset data'} if source=='simulation' else getattr(self,'live_status',{'state':'waiting','message':'Waiting for Muse'})
     def ingest(self,ts,values):
@@ -228,6 +234,9 @@ class Engine:
             if self.typing.running and self.typing.pending and self.times[-1]>=self.typing.next_due():self.typing.process(list(self.times),list(self.raw),list(self.filtered))
             if self.typing.running and time.time()-self.typing.last_live_prediction>=1:self.typing.live_predict(list(self.times),list(self.raw),list(self.filtered))
     def typing_request(self,path,body):
+        if path=='typing/saved':
+            from saved_writing import saved_writing
+            return saved_writing(DATA_ROOT/'typing',body.get('id'),participant=body.get('participant') is True)
         with self.lock:
             if path=='typing/start' and self.personal.current:raise ValueError('Finish the personal activity first')
             if path=='typing/update_test':
@@ -237,10 +246,15 @@ class Engine:
                 files=sorted(self.typing.root.glob('*/document.txt'))
                 return {'text':files[-1].read_text() if files else ''}
             if path=='typing/start':
-                preview=os.environ.get('BANDSTAND_WINDOWS_PREVIEW')=='1' and self.source=='simulation'
-                if preview and body.get('capture','editor')!='editor':raise ValueError('Cross-app typing is not available in the Windows preview.')
-                if (self.source!='live' and not preview) or not self.times or time.time()-self.times[-1]>1:raise ValueError('Connect the live headset first.')
-                if self.developer.current or (self.session and self.session['running']):raise ValueError('Finish the current recording first.')
+                synthetic=self.source=='simulation'
+                if synthetic and body.get('synthetic') is not True:raise ValueError('Confirm synthetic EEG before starting a demo recording.')
+                if self.source not in ('live','simulation') or not self.times or time.time()-self.times[-1]>1:raise ValueError('No current EEG. Connect a headset or enable synthetic data.')
+                if self.typing.running or self.developer.current or (self.session and self.session['running']):raise ValueError('Finish the current recording first.')
+                key='simulation' if synthetic else 'live'
+                if key not in self.typing_sources:
+                    from typing_lab import TypingLab
+                    self.typing_sources[key]=TypingLab(ROOT,data_dir=preview_root(DATA_ROOT))
+                self.typing=self.typing_sources[key]
                 result=self.typing.start(body.get('window','context'),int(body.get('history',30)),int(body.get('delay',0)),body.get('capture','editor'),source=self.source)
                 self.typing.ingest(list(self.times)[-FS*60:],list(self.raw)[-FS*60:],list(self.filtered)[-FS*60:])
                 return result
@@ -336,7 +350,7 @@ class Engine:
                 if p['id']=='reward': item.update(condition_index=None,condition='set by choice outcome')
                 plan.append(item)
             session_id=time.strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6]
-            directory=DATA_ROOT/session_id; directory.mkdir()
+            directory=recording_directory(DATA_ROOT,{"id":session_id,"source":self.source}); directory.mkdir()
             calibration=cfg.get('calibration',{})
             if hasattr(self,'review_band'):del self.review_band
             self.session={**p,'id':session_id,'protocol':p['id'],'source':self.source,'channels':selected,'conditions':conditions,'trials_planned':count,'minimum':minimum,'window':window,'band':band,'thresholds':thresholds,'seed':seed,'plan':plan,'running':True,'started':time.time(),'phase':'recording','calibration':calibration,'metric':cfg.get('metric','amplitude'),'training_seconds':max(30,min(1800,int(cfg.get('training_seconds',120)))),'timing':'Browser frame / Web Audio software timestamps aligned by clock ping; BLE receive-anchored sample clock. Physical display/audio/BLE latencies uncalibrated.','analysis':{'erp':'Causal .1 Hz high-pass, 30 Hz low-pass, 60 Hz notch Q30. ERP pre-stimulus baseline -200..0 ms. Trial-level statistics, repeated looks; no population inference.','tf':'60 Hz notch; channel-local 2 s Hann windows every 0.5 s with DC removal. At least 4 clean seconds per block/channel; comparisons use block log band power. Exploratory statistics within one participant; no population inference.','bio':'Rest blocks: whole-block band power after artifact screening (linear µV²). Feedback: overlapping 2 s windows, descriptive only. Pre/post changes are observational.'}[p['mode']]}
@@ -355,7 +369,7 @@ class Engine:
             self.save_metadata(); return self.session
     def save_metadata(self):
         if self.session:
-            d=DATA_ROOT/self.session['id']; (d/'session.json').write_text(dumps(self.session)); (d/'events.json').write_text(dumps(self.events))
+            d=self.session_directory(); (d/'session.json').write_text(dumps(self.session)); (d/'events.json').write_text(dumps(self.events))
     def event(self,e):
         with self.lock:
             if not self.session or not self.session['running']: raise ValueError('No active session')
@@ -370,7 +384,7 @@ class Engine:
                 if any(p.get('kind')=='stimulus' and p.get('index')==i for p in self.events): raise ValueError('Duplicate trial marker')
                 if self.session['protocol']=='speller':
                     meta=e.get('speller',{})
-                    if type(meta.get('group')) is not int or not 0<=meta['group']<16 or type(meta.get('line')) is not int or not 0<=meta['line']<12:raise ValueError('Invalid speller flash')
+                    if type(meta.get('group')) is not int or not 0<=meta['group']<(self.session['trials_planned']+59)//60 or type(meta.get('line')) is not int or not 0<=meta['line']<12:raise ValueError('Invalid speller flash')
                     if meta.get('phase')=='calibration':
                         target=meta.get('target')
                         if type(target) is not int or not 0<=target<36 or c!=int(meta['line'] in (target//6,6+target%6)):raise ValueError('Invalid calibration target')
@@ -378,7 +392,7 @@ class Engine:
                 event['condition']=self.session['conditions'][c]; self.pending.append(event)
             if kind=='phase': self.session['phase']=str(e.get('phase',''))[:100]
             self.events.append(event)
-            with open(DATA_ROOT/self.session['id']/'events.jsonl','a') as f: f.write(dumps(event)+'\n')
+            with open(self.session_directory()/'events.jsonl','a') as f: f.write(dumps(event)+'\n')
             self.save_metadata(); return event
     def process_pending(self,force=False):
         if not self.session or not self.pending or not self.times: return
@@ -391,24 +405,34 @@ class Engine:
         for event in self.pending[:]:
             pre=.2 if s['mode']=='erp' else 2.; end=epoch_end(event)
             if not force and tt[-1]<event['onset']+end+.03: continue
-            t=tt-event['onset']; use=(t>=-pre)&(t<=end); rt=t[use]; x=raw[use]; y=filt[use]; sx=spectral[use]
+            grid=np.arange(-round(pre*FS),round(end*FS)+1)/FS
+            t=tt-event['onset']; use=(t>=-pre)&(t<=end)
+            if s['mode']=='erp':
+                # Include actual samples bracketing both grid endpoints. The rounded
+                # right endpoint is 800.78125 ms, beyond the requested 800 ms.
+                first=max(0,int(np.searchsorted(t,grid[0],side='right'))-1)
+                last=min(len(t)-1,int(np.searchsorted(t,grid[-1],side='left')))
+                use=np.arange(first,last+1)
+            rt=t[use]; x=raw[use]; y=filt[use]; sx=spectral[use]
+            baseline_mask=(rt>=-pre)&(rt<0)
             if s['mode']=='tf':
                 spectral_channels=channel_windows(x,sx,rt,s['window'],s['thresholds'])
                 trial=dict(index=event['index'],condition=event['condition'],condition_index=event['condition_index'],onset=event['onset'],accepted=any(v['accepted'] for v in spectral_channels.values()),reasons=[],feature=None,wave=None,times=[],tf=None,spectral_channels=spectral_channels)
                 self.trials.append(trial);self.pending.remove(event);self.revision+=1
-                d=DATA_ROOT/s['id'];np.savez_compressed(d/f"trial-{event['index']:04d}.npz",times=rt,raw=x,filtered=y,notched=sx)
+                d=self.session_directory();np.savez_compressed(d/f"trial-{event['index']:04d}.npz",times=rt,raw=x,filtered=y,notched=sx)
                 (d/'trials.json').write_text(dumps(self.trials));continue
             idx=[CHANNELS.index(c) for c in s['channels']]
             reasons=[]
             expected=int((pre+end)*FS)
             if len(rt)<expected-3 or not len(rt) or rt[0]>-pre+2/FS or rt[-1]<end-2/FS: reasons.append('incomplete epoch / data loss')
+            if s['mode']=='erp' and (not len(rt) or rt[0]>grid[0] or rt[-1]<grid[-1] or not baseline_mask.any()):
+                reasons.append('incomplete epoch / data loss')
             # Conservatively reject artifacts anywhere in the exported epoch, including baseline.
             global_reasons=list(reasons)
             reasons+=artifacts(x,rt,s['thresholds'],idx)
             if s['protocol']=='reward': reasons+=artifacts(x,rt,s['thresholds'],[0,3])
             if event.get('clock_rtt_ms',0)>30: reasons.append('uncertain event timing')
             if any(e.get('kind')=='timing_issue' and -pre<=e['onset']-event['onset']<=end for e in self.events): reasons.append('presentation timing interrupted')
-            grid=np.arange(-round(pre*FS),round(end*FS)+1)/FS
             channel_trials={}
             if s['mode']=='erp':
                 timing=[r for r in reasons if r in ['uncertain event timing','presentation timing interrupted']]
@@ -418,14 +442,14 @@ class Engine:
                     cr=list(dict.fromkeys(global_reasons+timing+reference_reasons+artifacts(x,rt,s['thresholds'],[i])))
                     wave=None; value=None
                     if not cr:
-                        wave=np.interp(grid,rt,channel_y[:,i]-channel_y[rt<0,i].mean())
+                        wave=np.interp(grid,rt,channel_y[:,i]-channel_y[baseline_mask,i].mean())
                         mask=(grid>=s['window'][0])&(grid<=s['window'][1])
                         value=float(grid[mask][np.argmin(wave[mask]) if s['polarity']=='negative' else np.argmax(wave[mask])]*1000) if s['metric']=='latency' else float(wave[mask].mean())
                     channel_trials[CHANNELS[i]]=dict(accepted=not cr,reasons=cr,wave=wave.tolist() if wave is not None else None,feature=value)
             epoch=None; feature=None; tf=None
             if not reasons:
                 if s['protocol']=='reward': y=y-y[:,[0,3]].mean(1)[:,None]
-                baseline=y[rt<0].mean(0); y=y-baseline
+                baseline=y[baseline_mask].mean(0); y=y-baseline
                 epoch=np.stack([np.interp(grid,rt,y[:,i]) for i in range(4)],axis=1)
                 combined=epoch[:,idx].mean(1); mask=(grid>=s['window'][0])&(grid<=s['window'][1])
                 if s['mode']=='erp':
@@ -437,7 +461,7 @@ class Engine:
             trial['channel_trials']=channel_trials
             if s['protocol']=='speller':trial['speller']=event.get('speller',{})
             self.trials.append(trial); self.pending.remove(event); self.revision+=1
-            d=DATA_ROOT/s['id']; np.savez_compressed(d/f"trial-{event['index']:04d}.npz",times=rt,raw=x,filtered=y,notched=sx,grid=grid,processed=epoch if epoch is not None else np.empty((0,4)))
+            d=self.session_directory(); np.savez_compressed(d/f"trial-{event['index']:04d}.npz",times=rt,raw=x,filtered=y,notched=sx,grid=grid,processed=epoch if epoch is not None else np.empty((0,4)))
             (d/'trials.json').write_text(dumps(self.trials))
     def analysis(self):
         if not self.session: return {}
@@ -450,7 +474,7 @@ class Engine:
         if s['mode']=='tf':
             for trial in self.trials:
                 if 'spectral_channels' not in trial:
-                    path=DATA_ROOT/s['id']/f"trial-{trial['index']:04d}.npz"
+                    path=self.session_directory()/f"trial-{trial['index']:04d}.npz"
                     if path.exists():
                         with np.load(path,allow_pickle=False) as z:trial['spectral_channels']=channel_windows(z['raw'],z['notched'],z['times'],s['window'],s['thresholds'])
             analysis_trials=list(self.trials)
@@ -482,6 +506,10 @@ class Engine:
             groups.append(group)
         result=dict(groups=groups,stats=compare(groups[0]['features'],groups[1]['features'],s['minimum']) if len(groups)==2 else dict(ready=False,reason='Multiple conditions: descriptive estimates; no omnibus test'),times=self.trials[0]['times'] if self.trials else [],trial_count=len(self.trials),rejections=[{k:t[k] for k in ['index','condition','reasons']} for t in self.trials if not t['accepted']],pending=len(self.pending),unit='ms' if s['mode']=='erp' and s['metric']=='latency' else 'µV' if s['mode']=='erp' else 'µV²')
         if s['mode']=='erp':
+            if s.get('protocol')=='speller':
+                from speller import flash_offsets
+                result['flash_offsets']=flash_offsets(getattr(self,'events',[]) or analysis_trials)
+                result['stats']={'ready':False,'reason':'Calibration is descriptive; use letter-block pointwise comparisons or held-out decoding accuracy'}
             result['channels']={}
             for channel in s['channels']:
                 cg=[]; rejected=[]
@@ -493,11 +521,28 @@ class Engine:
                         mask=(np.asarray(result['times'])>=window[0]/1000)&(np.asarray(result['times'])<window[1]/1000)
                         features=[float(np.asarray(t['wave'])[mask].mean()) for t in good]
                     cg.append(dict(label=label,accepted=len(good),rejected=len(trials)-len(good),features=features,mean=float(np.mean(features)) if features else None,se=float(np.std(features,ddof=1)/np.sqrt(len(features))) if len(features)>1 else None,erp=summarize([t['wave'] for t in good]) if good else None,recent=[{'wave':t['wave'],'index':t['index']} for t in good[-20:]]))
+                    if s.get('protocol')!='speller' and not s.get('running') and 2<=len(good)<10:
+                        cg[-1]['erp']=block_summary([t['wave'] for t in good])
                     rejected.extend(dict(index=t['index'],condition=label,reasons=t['reasons']) for t in trials if not t['accepted'])
                 result['channels'][channel]=dict(groups=cg,times=result['times'],unit=result['unit'],stats=compare(cg[0]['features'],cg[1]['features'],s['minimum']) if len(cg)==2 else dict(ready=False,reason='Multiple conditions: descriptive estimates; no omnibus test'),rejections=rejected)
                 if s.get('protocol')=='speller':
+                    # Graphs weight flashes equally. Only the comparison features
+                    # below require a usable pair within each letter.
+                    by_condition=calibration_flashes(analysis_trials,channel)
+                    for group,flashes,waves in zip(cg,by_condition,paired_means(by_condition)):
+                        group['erp']=flash_summary(flashes)
+                        # Bound the display payload, sampling across the full calibration.
+                        shown=np.linspace(0,len(flashes)-1,min(20,len(flashes)),dtype=int)
+                        group['recent']=[dict(index=index,wave=wave.tolist()) for index,_,wave in (flashes[i] for i in shown)]
+                        group['paired_letters']=len(waves)
+                        limits=[v/1000 for v in window] if window else s['window']
+                        mask=(np.asarray(result['times'])>=limits[0])&(np.asarray(result['times'])<limits[1])
+                        features=waves[:,mask].mean(1) if len(waves) and mask.any() else np.array([])
+                        group['features']=features.tolist()
+                        group['mean']=float(features.mean()) if len(features) else None
+                        group['se']=float(features.std(ddof=1)/np.sqrt(len(features))) if len(features)>1 else None
                     result['channels'][channel]['window']=[v/1000 for v in window] if window else None
-                    result['channels'][channel]['stats']={'ready':False,'reason':'Means ± SE · descriptive calibration data'}
+                    result['channels'][channel]['stats']={'ready':False,'reason':'Calibration-letter means ± SE · descriptive; selected windows are not held-out tests'}
         if all(g.get('tf') for g in groups):
             n=min(len(g['tf']['times']) for g in groups); result['tf_difference']={**groups[0]['tf'],'times':groups[0]['tf']['times'][:n],'power_db':(np.array(groups[1]['tf']['power_db'])[:,:n]-np.array(groups[0]['tf']['power_db'])[:,:n]).tolist()}
         result['behavior']=behavior_summary(s.get('protocol'),getattr(self,'events',[]))
@@ -507,7 +552,7 @@ class Engine:
             if not self.session or not self.session['running']: return self.session
             self.process_pending(force=True); self.session.update(running=False,ended=time.time(),end_reason=reason)
             self.raw_file.close(); self.bio_file.close(); self.save_metadata()
-            (DATA_ROOT/self.session['id']/'analysis.json').write_text(dumps(self.analysis()))
+            (self.session_directory()/'analysis.json').write_text(dumps(self.analysis()))
             return self.session
     def ingest_motion(self, body):
         self.developer.add_motion(body)
@@ -570,7 +615,7 @@ class Engine:
                 if self.annotation_log_state.get(key)!=signature:
                     updates.append(r.copy());self.annotation_log_state[key]=signature
             if updates:
-                with open(DATA_ROOT/self.session['id']/'artifact_annotations.jsonl','a') as f:
+                with open(self.session_directory()/'artifact_annotations.jsonl','a') as f:
                     for r in updates:f.write(dumps(r)+'\n')
         self.artifact_region_time=end
         while self.artifact_regions and self.artifact_regions[0]['offset']<end-10:self.artifact_regions.popleft()
@@ -580,17 +625,26 @@ class Engine:
         stamp=self.times[-1]
         cached=getattr(self,'_spectrum_cache',None)
         if cached and 0<=stamp-cached[0]<.25: return cached[1]
-        from live_spectrum import rolling_spectra
-        result=rolling_spectra(list(self.times)[-FS*30:],list(self.spectral)[-FS*30:])
+        from live_spectrum import monitor_spectra
+        result=monitor_spectra(list(self.times)[-FS*30:],list(self.spectral)[-FS*30:],list(self.raw)[-FS*30:])
         self._spectrum_cache=(stamp,result)
         return result
+    def ingest_battery(self,body):
+        value=body.get('percent')
+        if isinstance(value,(int,float)) and not isinstance(value,bool) and np.isfinite(value) and 0<=value<=100:
+            self.battery={'percent':float(value),'received':time.time()}
+    def battery_state(self):
+        if self.source!='live' or not self.battery or time.time()-self.battery['received']>120:return None
+        if not self.times or time.time()-self.times[-1]>2:return None
+        return self.battery.copy()
     def snapshot(self):
         with self.lock:
             stale=not self.times or time.time()-self.times[-1]>2
+            if stale and self.typing.running:self.typing.signal_interrupted()
             current_events=self.live_artifact_events()
             current_artifacts=list(dict.fromkeys(e['label']+('*' if e.get('uncertain',True) else '') for e in current_events))
             self.update_artifact_regions(current_events)
-            return clean(dict(typing=self.typing.status(),developer=self.developer.status(),source=self.source,status=self.status,stale=stale,live_artifacts=current_artifacts,artifact_regions=list(self.artifact_regions),motion=self.motion_state(),motion_trace={k:list(v) for k,v in self.motion_samples.items()},live_spectra=self.live_spectra(stale),contact=self.contact_state(),quality=[] if stale else self.quality,band=None if stale else self.band,trace=dict(times=list(self.times)[-FS*8::2],values=list(self.filtered)[-FS*8::2]),session=self.session,analysis=self.analysis(),notifications=list(self.notifications),packet_loss=self.assembler.missing))
+            return clean(dict(battery=self.battery_state(),typing=self.typing.status(),developer=self.developer.status(),source=self.source,status=self.status,stale=stale,live_artifacts=current_artifacts,artifact_regions=list(self.artifact_regions),motion=self.motion_state(),motion_trace={k:list(v) for k,v in self.motion_samples.items()},live_spectra=self.live_spectra(stale),contact=self.contact_state(),quality=[] if stale else self.quality,band=None if stale else self.band,trace=dict(times=list(self.times)[-FS*8::2],values=list(self.filtered)[-FS*8::2]),display_trace=dict(times=list(self.times)[-FS*8:],values=list(self.raw)[-FS*8:],notched=list(self.spectral)[-FS*8:]),session=self.session,analysis=self.analysis(),notifications=list(self.notifications),packet_loss=self.assembler.missing))
     def result_band(self,ident,low,high):
         band=[float(low),float(high)]
         if not all(math.isfinite(v) for v in band) or not 2<=band[0]<=band[1]<=40:raise ValueError('Choose 2 ≤ low ≤ high ≤ 40 Hz')
@@ -646,14 +700,14 @@ class Engine:
             if view.session.get('protocol')=='speller':
                 from speller import retrospective_calibration
                 retrospective_calibration(view)
-                self._speller_saved_cache=(stamp,view)
+            self._speller_saved_cache=(stamp,view)
             return view
 
     def export(self,kind):
         with self.lock:
             if not self.session: raise ValueError('Record a session first')
             if self.session['running']: self.raw_file.flush(); self.bio_file.flush()
-            d=DATA_ROOT/self.session['id']
+            d=self.session_directory()
             if not getattr(self,'readonly_saved',False):
                 self.save_metadata()
                 (d/'analysis.json').write_text(dumps(self.analysis()))
@@ -675,10 +729,10 @@ class Engine:
                     z.writestr('trial-summary.csv',out.getvalue())
                     if self.session['mode']=='tf':
                         out=io.StringIO();writer=csv.writer(out);writer.writerow(['trial','condition','channel','accepted','clean_seconds','power_dB','band_low_Hz','band_high_Hz'])
-                        band=self.analysis()['band'];f=np.arange(2,40.01,.5);mask=(f>=band[0])&(f<=band[1])
+                        band=self.analysis()['band'];f=np.arange(2,40.01,.5);weights=band_weights(f,band)
                         for t in self.trials:
                             for ch,r in t.get('spectral_channels',{}).items():
-                                value=float(10*np.log10(max(np.sum(np.asarray(r['psd'])[mask])*.5,1e-12))) if r['accepted'] else ''
+                                value=float(10*np.log10(max(np.sum(np.asarray(r['psd'])*weights),1e-12))) if r['accepted'] else ''
                                 writer.writerow([t['index'],t['condition'],ch,r['accepted'],r['clean_seconds'],value,*band])
                         z.writestr('channel-bandpower.csv',out.getvalue())
                     for g in self.analysis()['groups']:

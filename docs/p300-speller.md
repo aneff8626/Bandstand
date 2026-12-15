@@ -14,11 +14,39 @@ For each usable electrode, calibration searches intervals of 100–400 ms durati
 
 The classifier uses 50 ms features within that interval and a shrinkage covariance estimate. Electrode scores are averaged for each flash using only accepted channels. Every outer held-out-letter validation fold repeats the entire inner window search and classifier fitting on the other seven calibration letters. The outer letter never influences selection. Final training uses all eight letters. Overall and per-electrode percent correctly decoded letters count unavailable predictions as incorrect; chance is 1/36. A flash classifier that always says “other” would score 83.3%, so plain flash accuracy is deliberately not the headline.
 
-Results shade each electrode’s own interval and calculate its mean amplitudes using that same interval. Dragging a plot changes only that electrode’s descriptive comparison, not the trained decoder. Ordinary t-test significance is suppressed for calibration-selected intervals. Older recordings are reanalysed in memory, clearly marked, preserving their original decoder accuracy and files. The full source recordings are not overwritten.
+The saved voltage view compares all usable calibration flashes. Drag across the graph to select an exploratory window or click one timepoint. The selection leaves the decoder unchanged. Dragging the upper end of the vertical axis down expands the range and dragging it up contracts the range. Double-click to reset.
 
 Temporal/channel feature selection has precedent in [spatio-temporal P300 feature-selection research](https://pmc.ncbi.nlm.nih.gov/articles/PMC3193982/). This implementation is a simpler supervised method, not a reproduction or evidence of validated Muse performance. Repeated-flash dependencies, eight-letter calibration size, overlapping ERP epochs and software-only timestamps limit interpretation. More calibration or a different feature representation may outperform the selected interval.
 
 ## Output and evidence
+
+The default **Voltage** view retains the selected-window voltage decoder. The
+reversible **Decoder evidence** mode also changes subsequent letter decoding:
+it selects between 16 temporal voltage bins (0–800 ms), three log spectral-power
+features (4–8, 8–13, 13–30 Hz over the same epoch), and their concatenation.
+Each uses training-only scaling and per-channel LDA with 0.8 diagonal covariance
+shrinkage. Channels failing epoch QC remain absent. Inner whole-letter folds
+choose the family by correct letters, then AUC; separate outer held-out letters
+evaluate the selection procedure. These short-epoch power features have limited
+frequency resolution and are not precise narrow-band physiological measures.
+
+Pattern evaluation starts after four complete calibration letters and runs on a
+background worker, leaving the native dispatch thread available for EEG packets.
+The display shows one attended/unattended score pair per held-out letter, never
+resubstitution accuracy or confidence percentages. Spelling still requires eight
+calibration letters and three accepted flashes per row/column. Mode switches keep
+prior text; each new prediction records its mode. Saved sessions can be reviewed
+with either display without rewriting raw EEG or original selections.
+
+The P300 name does not require discrimination at exactly 300 ms. Multi-time
+features have precedent in [multi-window pattern matching](https://pubmed.ncbi.nlm.nih.gov/34096888/).
+[Overlap and refractory effects](https://pubmed.ncbi.nlm.nih.gov/19255462/)
+limit interpretations of rapid-flash baselines. This implementation is not a
+reproduction of those methods. Calibration averages weight each accepted flash equally. The approximate 95% interval uses a leave-one-letter-out jackknife when at least two letters contribute.
+
+The main randomization test holds the EEG, rejection mask and order of row and column flashes fixed. It samples 99,999 alternative assignments of one target row and one target column per twelve-flash repetition, conditional on the same usable attended count for each electrode. The two-sided p-value counts differences at least as large in magnitude as the observed difference, adds one and divides by 100,000. Selected windows are exploratory and uncorrected. Pointwise highlights default to Benjamini–Hochberg correction across timepoints and electrodes. The test assumes exchangeable target positions under the null and fixed rejection. It cannot distinguish attention from other effects tied to the flashed lines.
+
+Supplementary results also compares within-letter means with a paired t-test when at least three letters supply both conditions. Neither test changes the spelling classifier.
 
 The backend owns accumulated text and a per-letter history in local session metadata. Prediction requests are idempotent by selection group. Deletion removes the last character and its displayed evidence; the original acquisition events remain in the recording. Retrying an earlier prediction does not restore a deleted letter. Results show the saved text and history, including recordings from earlier app versions when those fields exist. A calibration-only recording has no spelled word.
 

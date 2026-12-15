@@ -15,6 +15,13 @@ def decode_eeg(data, channel):
                        ((data[i+1]&15)*256+data[i+2]-2048)*.48828125))
     return dict(channel=channel,counter=int.from_bytes(data[:2],'big'),received=time.time(),values=values)
 
+def decode_battery(data):
+    # Muse telemetry UUID 273e000b; muse-lsl's uint16 percentage / 512.
+    if len(data)<10:raise ValueError('Incomplete Muse telemetry')
+    percent=int.from_bytes(data[2:4],'big')/512
+    if not 0<=percent<=100:raise ValueError('Invalid Muse battery percentage')
+    return {'percent':percent}
+
 class MuseBluetooth:
     def __init__(self, engine):
         self.engine=engine
@@ -36,6 +43,7 @@ class MuseBluetooth:
     def status(self, state, message):
         with self.engine.lock:
             self.engine.live_status=dict(state=state,message=message)
+            if state not in ('connected','streaming'):self.engine.battery=None
             if self.engine.source=='live': self.engine.status=self.engine.live_status.copy()
 
     def worker(self):
@@ -84,6 +92,14 @@ class MuseBluetooth:
                     last[0]=time.monotonic()
             for suffix,channel in EEG.items():
                 await client.start_notify(BASE.format(suffix),lambda sender,data,ch=channel:notify(ch,data))
+            def battery_notify(sender,data):
+                if self.cancel.is_set():return
+                try:packet=decode_battery(data)
+                except ValueError:return
+                with self.engine.lock:self.engine.ingest_battery(packet)
+            if client.services.get_characteristic(BASE.format('000b')):
+                try:await client.start_notify(BASE.format('000b'),battery_notify)
+                except Exception:pass  # Optional telemetry must not block EEG streaming.
             await command('d')
             self.status('connected','Muse connected. Waiting for EEG samples.')
             try:

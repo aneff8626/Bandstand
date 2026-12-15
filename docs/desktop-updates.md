@@ -38,7 +38,7 @@ Contributors can change application behavior through merged code. This separatio
 - [ ] Fresh offline-machine launch, hardware reconnection/typing permissions, and end-to-end deliberately invalid feed installation still need separate checks; archive tamper rejection was verified cryptographically.
 - [ ] Enable automatic release polling only after the preceding checks pass.
 
-Build 400 is the first published updater-enabled baseline; [build 600](https://github.com/aneff8626/Bandstand/releases/tag/v0.3.0-build600) is the verified current download. Hosted release run: `40904067490`; source commit: `9fb19c227e3227e1a9e35c76beb6f909a42015af`. Update checks do not automatically download or install; the user chooses installation and relaunch.
+Build 400 is the first published updater-enabled baseline; [build 600](https://github.com/aneff8626/Bandstand/releases/tag/v0.3.0-build600) was the verified download on October 29. Hosted release run: `40904067490`; source commit: `9fb19c227e3227e1a9e35c76beb6f909a42015af`. Update checks do not automatically download or install; the user chooses installation and relaunch.
 
 ## Signup troubleshooting
 

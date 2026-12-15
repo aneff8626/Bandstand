@@ -2,6 +2,7 @@
 import numpy as np
 from pathlib import Path
 from analysis import CHANNELS
+from speller_statistics import calibration_flashes, flash_summary
 
 SYMBOLS='ABCDEFGHIJKLMNOPQRSTUVWXYZ123456789 '
 
@@ -109,24 +110,75 @@ def decode(rows,models):
 def model_windows(models):
     return {ch:[int(100+50*np.flatnonzero(v[2])[0]),int(150+50*np.flatnonzero(v[2])[-1])] for ch,v in models.items() if np.any(v[2])}
 
+def flash_offsets(events, index=None, with_conditions=False):
+    # Offsets are recorded software onsets, never extrapolated through pauses.
+    flashes=[e for e in events if e.get('kind','stimulus')=='stimulus'
+             and (e.get('speller') or {}).get('phase')=='calibration'
+             and isinstance(e.get('onset'),(int,float))]
+    delays=[];conditions=[]
+    for i,flash in enumerate(flashes):
+        if index is not None and flash.get('index')!=index:continue
+        for j in range(i+1,len(flashes)):
+            delta=flashes[j]['onset']-flash['onset']
+            if delta>.8:break
+            if delta<=0:continue
+            position=j-i-1
+            while position>=len(delays):delays.append([])
+            delays[position].append(delta)
+            if with_conditions:
+                conditions.append(flashes[j].get('condition_index'))
+    if with_conditions:
+        return [round(d[0],6) for d in delays if d],conditions
+    return [round(float(np.median(d)),6) for d in delays if d]
+
+
+def rate_letter(engine,body):
+    session=engine.session
+    if not session.get('running') or body.get('session_id')!=session.get('id'):
+        raise ValueError('This spelling session has ended.')
+    group=body.get('group');correct=body.get('correct')
+    if type(group) is not int or type(correct) is not bool:
+        raise ValueError('Select a letter and mark it correct or incorrect.')
+    history=session.get('speller_history',[])
+    for i,prediction in enumerate(history):
+        if prediction.get('group')==group:
+            history[i]={**prediction,'user_correct':correct}
+            try:engine.save_metadata()
+            except Exception:
+                history[i]=prediction
+                raise
+            return saved_output(engine)
+    raise ValueError('That inferred letter is no longer in the spelling.')
+
+
 def saved_output(engine):
-    return dict(text=engine.session.get('speller_text',''),history=engine.session.get('speller_history',[]),windows=engine.session.get('speller_windows_ms',{}),quality=engine.session.get('speller_quality'))
+    return dict(text=engine.session.get('speller_text',''),history=engine.session.get('speller_history',[]),windows=engine.session.get('speller_windows_ms',{}),quality=engine.session.get('speller_quality'),analysis_mode=engine.session.get('speller_analysis_mode','voltage'),pattern_report=engine.session.get('speller_pattern_report'))
 
 def request(engine,body):
+    if body.get('action') in ('review-trial','timewise'):
+        from speller_review import request as review_request
+        return review_request(engine.saved_view(body['session_id']),body)
+    if body.get('action')=='pattern':
+        from speller_patterns import request as pattern_request
+        return pattern_request(engine.saved_view(body['session_id']) if body.get('session_id') else engine)
     with engine.lock:
         if not engine.session or engine.session.get('protocol')!='speller':raise ValueError('Start a P300 spelling session first.')
+        if body.get('action')=='rate-letter':return rate_letter(engine,body)
         engine.process_pending()
         rows=examples(engine) if body.get('action') in ('fit','predict') else [];cal=[r for r in rows if r['phase']=='calibration'];groups=sorted({r['group'] for r in cal})
         result={'channels':{},'flashes':len(engine.trials),'source':engine.source}
         event_map={e['index']:e for e in engine.events if e.get('kind')=='stimulus'}
+        result['flash_offsets']=flash_offsets(engine.events)
+        labelled=[{**t,'speller':event_map.get(t['index'],{}).get('speller',t.get('speller',{}))}
+                  for t in engine.trials]
         for ch in CHANNELS:
-            waves=[[],[]]
-            for t in engine.trials:
-                e=event_map.get(t['index'])
-                if not e or e.get('speller',{}).get('phase')!='calibration':continue
-                v=t.get('channel_trials',{}).get(ch,{})
-                if v.get('accepted'):waves[t['condition_index']].append(v['wave'])
-            result['channels'][ch]=[{'n':len(w),'mean':np.mean(w,axis=0).tolist() if w else [],'ci':(1.96*np.std(w,axis=0,ddof=1)/np.sqrt(len(w))).tolist() if len(w)>1 else []} for w in waves]
+            result['channels'][ch]=[]
+            for flashes in calibration_flashes(labelled,ch):
+                summary=flash_summary(flashes)
+                result['channels'][ch].append(dict(n=len(flashes),
+                    blocks=summary['letters'] if summary else 0,
+                    mean=summary['mean'] if summary else [],
+                    ci=(summary['ci95'] or []) if summary else []))
         if body.get('action')=='fit':
             if not 8<=len(groups)<=24 or any(sum(r['group']==g for r in cal)!=60 for g in groups):raise ValueError('Complete at least eight calibration letters first.')
             models,predictions,by_channel=calibrate(cal)
@@ -141,16 +193,30 @@ def request(engine,body):
             engine.cache_revision=None
             # Store model alongside its calibration, only on this machine.
             from private_storage import DATA_ROOT
-            np.savez_compressed(Path(DATA_ROOT)/engine.session['id']/'speller-model.npz',**{ch:np.concatenate([v[0],v[1],v[2],[v[3]]]) for ch,v in models.items()})
+            from preview_storage import recording_directory
+            np.savez_compressed(recording_directory(DATA_ROOT,engine.session,archived=getattr(engine,'readonly_saved',False))/'speller-model.npz',**{ch:np.concatenate([v[0],v[1],v[2],[v[3]]]) for ch,v in models.items()})
             engine.save_metadata()
+        elif body.get('action')=='analysis_mode':
+            mode=body.get('mode')
+            if mode not in ('voltage','pattern'):raise ValueError('Unknown spelling analysis')
+            engine.session['speller_analysis_mode']=mode;engine.save_metadata()
         elif body.get('action')=='delete':
             engine.session['speller_text']=engine.session.get('speller_text','')[:-1]
             engine.session['speller_history']=engine.session.get('speller_history',[])[:-1]
             engine.save_metadata()
         elif body.get('action')=='predict':
             models=getattr(engine,'speller_model',None)
-            if not models:raise ValueError('Calibrate before spelling.')
-            group=int(body['group']);result['prediction']=decode([r for r in rows if r['phase']=='spelling' and r['group']==group],models)
+            group=int(body['group']);mode=engine.session.get('speller_analysis_mode','voltage')
+            if mode=='pattern':
+                from speller_patterns import examples as pattern_examples,decode as pattern_decode
+                report=engine.session.get('speller_pattern_report');pattern_model=getattr(engine,'speller_pattern_model',None)
+                if not report or not pattern_model or report['quality']['total']<8 or report['quality']['total']!=len(groups) or getattr(engine,'speller_pattern_job',{}).get('busy'):
+                    raise ValueError('Pattern analysis is still calibrating; wait or switch back to Voltage.')
+                result['prediction']=pattern_decode([r for r in pattern_examples(engine.trials,engine.events) if r['phase']=='spelling' and r['group']==group],pattern_model,report['family'])
+            else:
+                if not models:raise ValueError('Calibrate before spelling.')
+                result['prediction']=decode([r for r in rows if r['phase']=='spelling' and r['group']==group],models)
+            result['prediction']['analysis_mode']=mode
             prior=next((e for e in engine.events if 'speller_prediction' in e and e.get('group')==group),None)
             if prior:return {**result,'prediction':prior['speller_prediction'],**saved_output(engine)}
             prediction=result['prediction']

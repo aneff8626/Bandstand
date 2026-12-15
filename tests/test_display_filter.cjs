@@ -3,3 +3,10 @@ const elements={displayHighPass:{checked:true},displayLowPass:{checked:true},dis
 const ctx={$:id=>elements[id],Map,Set};vm.createContext(ctx);vm.runInContext(fs.readFileSync(__dirname+'/../web/workspace.js','utf8'),ctx);
 const trace={times:Array.from({length:1024},(_,i)=>i/128),values:Array.from({length:1024},(_,i)=>[100+Math.sin(i/128*2*Math.PI*10),0,null,0])};
 const filtered=ctx.displayTrace(trace);assert(Math.abs(filtered.values.at(-1)[0])<2);assert.equal(filtered.values.at(-1)[2],null);assert.deepEqual(ctx.displayTrace(trace),filtered);elements.displayHighPass.checked=false;elements.displayLowPass.checked=false;assert.strictEqual(ctx.displayTrace(trace),trace);console.log('Display filter: DC rejection, missing data, overlapping packets and bypass passed');
+elements.spectrumNotch={checked:true};const raw={times:[20,20+1/256],values:[[80,0,0,0],[90,0,0,0]],notched:[[2,0,0,0],[3,0,0,0]]};
+assert.equal(ctx.displayTrace(raw).values[1][0],3);elements.spectrumNotch.checked=false;assert.equal(ctx.displayTrace(raw).values[1][0],90);assert.equal(raw.values[1][0],90);
+elements.displayHighPass.checked=true;elements.displayLowPass.checked=true;
+const samples=f=>({times:Array.from({length:2048},(_,i)=>30+i/256),values:Array.from({length:2048},(_,i)=>[Math.sin(i/256*2*Math.PI*f),0,0,0])});
+const rms=v=>Math.sqrt(v.slice(1024).reduce((s,r)=>s+r[0]**2,0)/1024);
+const ten=rms(ctx.displayTrace(samples(10)).values);vm.runInContext("displayFilterKey=''",ctx);const slow=rms(ctx.displayTrace(samples(.1)).values);vm.runInContext("displayFilterKey=''",ctx);const fast=rms(ctx.displayTrace(samples(100)).values);
+assert(ten>slow*4);assert(ten>fast*2);console.log('Voltage notch source selection and default full-rate bandpass preserve 10 Hz while attenuating drift and high frequencies');

@@ -67,10 +67,11 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         for c in service.characteristics ?? [] {
             let id = c.uuid.uuidString.uppercased()
             if id.hasPrefix("273E0001") { control = c; command("h"); command("p21") }
-            if names.keys.contains(where:{id.hasPrefix($0)}) || id.hasPrefix("273E0009") || id.hasPrefix("273E000A") { peripheral.setNotifyValue(true, for:c) }
+            if names.keys.contains(where:{id.hasPrefix($0)}) || id.hasPrefix("273E0009") || id.hasPrefix("273E000A") || id.hasPrefix("273E000B") { peripheral.setNotifyValue(true, for:c) }
         }
     }
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        if characteristic.uuid.uuidString.uppercased().hasPrefix("273E000B") { return }
         if let error = error { emit(["type":"status","state":"error","message":error.localizedDescription]); return }
         if characteristic.isNotifying && names.keys.contains(where:{characteristic.uuid.uuidString.uppercased().hasPrefix($0)}) { subscribed.insert(characteristic.uuid.uuidString) }
         if subscribed.count == 4 && !started && control != nil {
@@ -84,8 +85,16 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         d.writeValue(Data([UInt8(bytes.count)]+bytes), for:c, type:c.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse)
     }
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard !paused, let data=characteristic.value, data.count == 20 else { return }
+        guard !paused, let data=characteristic.value else { return }
         let id=characteristic.uuid.uuidString.uppercased()
+        // Muse telemetry: second big-endian uint16 is percentage * 512 (muse-lsl).
+        if id.hasPrefix("273E000B") {
+            guard error == nil, data.count >= 10 else { return }
+            let b=[UInt8](data), percent=Double(Int(b[2])*256+Int(b[3]))/512
+            if percent <= 100 { emit(["type":"battery","percent":percent]) }
+            return
+        }
+        guard error == nil, data.count == 20 else { return }
         if id.hasPrefix("273E0009") || id.hasPrefix("273E000A") {
             let gyro=id.hasPrefix("273E0009"), bytes=[UInt8](data)
             let scale=gyro ? 0.0074768 : 0.0000610352

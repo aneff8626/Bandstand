@@ -1,0 +1,10 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const source=fs.readFileSync('web/journey.js','utf8'),ctx={};vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('function sessionCompletion(')),ctx);
+assert.equal(ctx.sessionCompletion({recordType:'writing',completion_percent:50}),null);
+assert.equal(ctx.sessionCompletion({recordType:'artifact',completion_percent:40}),40);
+assert.equal(ctx.sessionCompletion({recordType:'personal',kind:'big5',questionnaire_items:Array(50),quality_metrics:{answers:10}}),20);
+assert.equal(ctx.sessionCompletion({recordType:'personal',kind:'big5',questionnaire_items:[1,2],answers:[3,null]}),50);
+assert.equal(ctx.sessionCompletion({recordType:'personal',kind:'enneagram',questionnaire_items:[1,2],answers:[3,4]}),null);
+assert.equal(ctx.sessionCompletion({recordType:'personal',kind:'biofeedback',created:100,ended:175,plan:[['Baseline',30],['Training',120]]}),50);
+assert.equal(ctx.sessionCompletion({recordType:'personal',kind:'matrix',matrix_plan:Array(15),matrix_state:{stage:'test',index:5}}),33);
+console.log('Completion uses answered items or elapsed planned time; writing and adaptive tests excluded.');

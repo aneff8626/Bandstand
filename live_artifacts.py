@@ -30,6 +30,9 @@ def ocular_event(raw, times, thresholds=None):
     return dict(label=label,channels=channels,kind='ocular',onset=float(t[idx[0]]),offset=float(t[idx[-1]]))
 
 def detect_events(raw,times,thresholds=None,profile=None,motion=None):
+    if profile is not None and profile.get('method')=='local-linear-v1':
+        from artifact_personalization import apply_profile
+        return apply_profile(raw,times,profile,detect_events(raw,times,thresholds,None,motion))
     th={**DEFAULT_THRESHOLDS,**(thresholds or {})}; x=np.asarray(raw,float); t=np.asarray(times)
     if len(x)<32:return []
     channel_reasons=[artifacts(x,t,th,[i]) for i in range(4)]

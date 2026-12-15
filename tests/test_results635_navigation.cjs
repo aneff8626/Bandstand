@@ -1,0 +1,11 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const source=fs.readFileSync(__dirname+'/../web/journey.js','utf8');
+function harness(){const calls=[],c={state:{},active:false,personalBusy:false,developerBusy:false,spellerRunning:false,typingStarting:false,typingView:false,chosenActivityTitle:'Visual oddball',journeyStep:'run',journeyFreshResult:true,journeyRun:true,document:{body:{dataset:{area:'lab'},classList:{contains:()=>false}}},toast:s=>calls.push(s),journeySetStep:s=>{calls.push(s);c.journeyStep=s},personalLeave:()=>true,showResultsBrowser:()=>calls.push('browser'),personalRoute:()=>{},buildProtocols:()=>{},showLabStep:()=>{},window:{scrollTo:()=>{}},cancelDeveloperGuidance:()=>calls.push('cancel-cues'),stopSpellerForNavigation:async()=>{calls.push('save-speller');c.spellerRunning=false;c.personalBusy=false;c.journeyStep='summary'},endRun:async()=>{calls.push('save-lab');c.active=false;c.journeyStep='summary'},api:async(path)=>{calls.push(path);return {developer:{recording:false}}}};vm.createContext(c);vm.runInContext(source.slice(source.indexOf('let journeySaving='),source.indexOf('// Step buttons')),c);return {c,calls}}
+(async()=>{
+ let {c,calls}=harness();c.spellerRunning=true;c.personalBusy=true;await c.journeyGo('summary');assert.deepEqual(calls,['save-speller','summary']);
+ ({c,calls}=harness());c.active=true;let release;c.endRun=()=>new Promise(r=>release=()=>{calls.push('saved');c.active=false;r()});const pending=c.journeyGo('headset');await c.journeyGo('choose');assert.deepEqual(calls,[]);release();await pending;assert.deepEqual(calls,['saved','headset']);
+ ({c,calls}=harness());c.active=true;c.endRun=async()=>{throw Error('disk full')};await c.journeyGo('headset');assert.equal(c.journeyStep,'run');assert.match(calls[0],/Could not save.*disk full/);
+ ({c,calls}=harness());c.state.developer={recording:true};await c.journeyGo('headset');assert.deepEqual(calls,['cancel-cues','developer/stop','state','headset']);
+ ({c,calls}=harness());c.personalBusy=true;c.personalNavigationStop=async()=>{calls.push('save-survey');c.personalBusy=false};await c.journeyGo('headset');assert.deepEqual(calls,['save-survey','headset']);
+ console.log('Navigation: save before leaving; serialized clicks; failure retains Run; artifact and survey lifecycle.');
+})().catch(e=>{console.error(e);process.exitCode=1});

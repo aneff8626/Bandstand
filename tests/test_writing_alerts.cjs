@@ -1,0 +1,23 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const timers=[],nodes=new Map();let stops=[],nativeClears=0;
+function element(tag){return {tag,get isConnected(){return nodes.get(this.id)===this},classList:new Set(),children:[],append(...children){this.children.push(...children);for(const child of children)if(child.id)nodes.set(child.id,child)},setAttribute(){},remove(){nodes.delete(this.id)},textContent:''}}
+const body=element('body'),ctx={setTimeout:(fn,ms)=>timers.push({fn,ms}),console,Date,Set,state:{typing:{session:{id:'one'}}},typingStopping:false,$:id=>nodes.get(id),document:{createElement:element,body},window:{museNative:true,addEventListener(){}},api:async()=>{nativeClears++},stopTyping:async reason=>{stops.push(reason)},toast:()=>{}};
+vm.createContext(ctx);const source=fs.readFileSync('web/typing.js','utf8');vm.runInContext('let typingStaleSince=null;'+source.slice(source.indexOf('function updateWritingSignalGuard')),ctx);
+assert.equal(ctx.updateWritingSignalGuard({running:true},true,0),false);
+assert.equal(ctx.updateWritingSignalGuard({running:true},true,14999),false);assert.equal(stops.length,0);
+assert.equal(ctx.updateWritingSignalGuard({running:true},false,15000),false);
+assert.equal(ctx.updateWritingSignalGuard({running:true},true,16000),false);
+assert.equal(ctx.updateWritingSignalGuard({running:true},true,31000),false);assert.equal(ctx.updateWritingSignalGuard({running:true},true,3600000),false);assert.deepEqual(stops,[]);
+ctx.notifyWritingStopped('EEG signal lost','one');let first=nodes.get('writingStoppedNotice');assert.ok(first);assert.match(first.children[0].children[1].textContent,/saved locally/);
+ctx.notifyWritingStopped('EEG signal lost','one');assert.equal(nodes.get('writingStoppedNotice'),first);
+ctx.dismissWritingStopNotice();assert.equal(nodes.has('writingStoppedNotice'),false);assert.equal(nativeClears,1);
+ctx.notifyWritingStopped('Local service stopped','two',true);assert.match(nodes.get('writingStoppedNotice').children[0].children[1].textContent,/may be incomplete/);
+assert.equal(ctx.updateWritingSignalGuard({running:false},true,60000),false);
+const latest=nodes.get('writingStoppedNotice');
+assert.equal(timers.length,2);timers.shift().fn();
+assert.equal(nodes.get('writingStoppedNotice'),latest);
+assert.equal(timers[0].ms,10000);timers.shift().fn();
+assert(latest.classList.has('notice-fading'));
+assert.equal(timers[0].ms,350);timers.shift().fn();
+assert.equal(nodes.has('writingStoppedNotice'),false);assert.equal(nativeClears,2);
+console.log('Signal-loss preserves recording, one notice per stop, native badge dismissal, and service-failure copy passed.');

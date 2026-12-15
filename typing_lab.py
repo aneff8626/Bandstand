@@ -78,7 +78,7 @@ def evaluate(rows,window,look):
 class TypingLab:
  def __init__(self,root,data_dir=None):
   self.root=(Path(data_dir) if data_dir is not None else Path(root)/'data')/'typing';self.root.mkdir(parents=True,exist_ok=True)
-  self.running=False;self.session=None;self.pending={};self.history=[];self.word_onsets=[];self.rows=deque(maxlen=MAX_WORDS);self.lock=threading.RLock();self.models={};self.reports={w:dict(ready=False,reason='Collecting clean examples of recurring words.') for w in WINDOWS};self.prediction=None;self.revision=0;self.last_fit=0;self.fitting=False;self.look=0;self.last_epoch=None;self.sequence_model=None;self.native_word=None;self.native_boundary=False;self.native_app=None;self.capture_status={};self.capture_preview={};self.focus_id=uuid.uuid4().hex;self.last_semantic_fit=0;self.last_disk_check=0;self.last_live_prediction=0;self.total_words=0;self.recording_sessions={};self.session_last_word={}
+  self.running=False;self.session=None;self.pending={};self.history=[];self.word_onsets=[];self.rows=deque(maxlen=MAX_WORDS);self.lock=threading.RLock();self.models={};self.reports={w:dict(ready=False,reason='Collecting clean examples of recurring words.') for w in WINDOWS};self.prediction=None;self.revision=0;self.last_fit=0;self.fitting=False;self.look=0;self.last_epoch=None;self.sequence_model=None;self.native_word=None;self.native_boundary=False;self.native_app=None;self.capture_status={};self.capture_preview={};self.focus_id=uuid.uuid4().hex;self.last_semantic_fit=0;self.last_disk_check=0;self.last_live_prediction=0;self.total_words=0;self.recording_sessions={};self.session_last_word={};self.session_word_counts={}
   for p in sorted(self.root.glob('*/trials.jsonl')):
    for line in read_lines(p):
     try:
@@ -110,7 +110,8 @@ class TypingLab:
    try:self.look=int(json.loads(audit.read_text())['looks'])
    except (ValueError,KeyError):pass
  def count_word(self,row):
-  if row.get('label') and not row.get('cancelled') and not row.get('incomplete'):self.total_words+=1
+  if row.get('label') and not row.get('cancelled') and not row.get('incomplete'):
+   self.total_words+=1;sid=row.get('session');self.session_word_counts[sid]=self.session_word_counts.get(sid,0)+1
   ident=row.get('session');self.session_last_word[ident]=max(self.session_last_word.get(ident,0),row.get('committed',row.get('onset',0)))
  def recording_minutes(self):
   total=0
@@ -127,6 +128,7 @@ class TypingLab:
   if window not in [*WINDOWS,'context']:raise ValueError('Unknown EEG window')
   if history not in [10,30,60] or delay not in [0,1] or capture not in ['editor','system']:raise ValueError('Invalid context/capture settings')
   self.native_word=None;self.native_boundary=False;self.native_app=None;self.capture_preview={};self.capture_status={}
+  self.signal_paused=False;self.signal_last_sample=None;self.signal_start=None
   now=time.time();ident=time.strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6];self.directory=self.root/ident;self.directory.mkdir()
   self.session=dict(id=ident,started=now,window=window,history_seconds=history,prediction_delay=delay,capture=capture,source=source,sample_rate=FS,channels=CHANNELS,epoch=[-1.5,1.],baseline=[-1.5,-1.25],timing='Browser beforeinput timestamp; BLE and physical key onset uncalibrated',model_features='EEG only; text and edit timings are labels/quality checks, never predictors')
   self.recording_sessions[ident]=self.session
@@ -136,13 +138,43 @@ class TypingLab:
   self.eventfile=open(self.directory/'events.jsonl','a');self.trialfile=open(self.directory/'trials.jsonl','a');self._save_session();self.maybe_fit();return self.status()
  def _save_session(self):
   (self.directory/'session.json').write_text(json.dumps(self.session,indent=2))
+ def signal_interrupted(self,reason='EEG signal interrupted'):
+  """Keep recording intent, but never train on a word spanning a reconnect."""
+  if not self.running or getattr(self,'signal_paused',False):return
+  self.signal_paused=True;self.prediction=None;self.last_epoch=None
+  for trial in self.pending.values():
+   trial.update(incomplete=True,interruption_reason=reason)
+   trial['accepted']={w:False for w in [*WINDOWS,'context']}
+   trial['reasons']={w:[reason] for w in [*WINDOWS,'context']}
+   self.rows.append(trial);self.trialfile.write(json.dumps(trial)+'\n')
+  self.pending={};self.native_word=None;self.native_boundary=False;self.focus_id=uuid.uuid4().hex
+  self.revision+=1
+  self.eventfile.write(json.dumps(dict(kind='eeg_interrupted',onset=time.time(),last_sample=getattr(self,'signal_last_sample',None),reason=reason))+'\n')
+  self.session['eeg_interruptions']=self.session.get('eeg_interruptions',0)+1;self._save_session()
+  for handle in (self.eventfile,self.trialfile,self.rawfile):handle.flush()
+ def signal_samples(self,times):
+  if not self.running or not len(times):return
+  previous=getattr(self,'signal_last_sample',None)
+  if previous is not None and (float(times[0])-previous>2 or float(times[0])<=previous):self.signal_interrupted()
+  if getattr(self,'signal_paused',False) and time.time()-float(times[-1])<=2:
+   self.signal_paused=False;self.signal_start=float(times[0]);self.last_live_prediction=0
+   self.native_word=None;self.native_boundary=False;self.focus_id=uuid.uuid4().hex
+   self.eventfile.write(json.dumps(dict(kind='eeg_resumed',onset=float(times[0]),received_at=time.time()))+'\n');self.eventfile.flush()
+  self.signal_last_sample=float(times[-1])
+ def signal_arrays(self,times,raw,filtered):
+  # A context window after reconnection cannot borrow pre-disconnect samples.
+  t=np.asarray(times);x=np.asarray(raw);f=np.asarray(filtered)
+  start=getattr(self,'signal_start',None)
+  if start is not None:
+   keep=t>=start;t=t[keep];x=x[keep];f=f[keep]
+  return t,x,f
  def event(self,body,times,raw,filtered):
   if not self.running:raise ValueError('Start typing recording first')
   kind=body.get('kind');onset=float(body.get('onset',time.time()))
   if not math.isfinite(onset) or abs(onset-time.time())>10:raise ValueError('Typing timestamp outside synchronized clock range')
   e={**body,'received_at':time.time()};self.eventfile.write(json.dumps(e)+'\n');self.eventfile.flush()
   if kind=='document':(self.directory/'document.txt').write_text(str(body.get('text','')))
-  elif kind=='onset':
+  elif kind=='onset' and not getattr(self,'signal_paused',False):
    ident=str(body['id']);
    if not re.fullmatch(r'[a-zA-Z0-9-]{1,80}',ident):raise ValueError('Invalid word marker')
    self.pending[ident]=dict(id=ident,onset=onset,label=None,typed='',edits=[],session=self.session['id'],block=self.session['id']+':'+str(int((onset-self.session['started'])//60)),context_block=self.session['id']+':'+str(int((onset-self.session['started'])//120)),focus_id=self.focus_id,accepted={},reasons={},features={},prediction=None)
@@ -190,6 +222,7 @@ class TypingLab:
    if self.native_word:self.event(dict(kind='commit',onset=now,**self.native_word),times,raw,filtered)
    self.native_word=None;self.native_boundary=True;return {}
   if len(chars)!=1 or not chars.isprintable():return self.native_event(dict(kind='boundary',onset=now),times,raw,filtered)
+  if getattr(self,'signal_paused',False):return {}
   if not self.native_word:
    if not self.native_boundary:return {}
    self.native_word=dict(id='native-'+uuid.uuid4().hex,text='',edited=False)
@@ -198,6 +231,7 @@ class TypingLab:
   return {}
  def ingest(self,times,raw,filtered):
   if not self.running:return
+  self.signal_samples(times)
   if time.time()-self.last_disk_check>10:
    self.last_disk_check=time.time()
    if shutil.disk_usage(self.root).free<10*1024**3:
@@ -216,8 +250,9 @@ class TypingLab:
    if 'committed' in trial:due=min(due,onset+1.05)
   return due
  def process(self,times,raw,filtered):
-  if not self.running or not len(times):return
-  t=np.asarray(times);x=np.asarray(raw);f=np.asarray(filtered)
+  if not self.running or getattr(self,'signal_paused',False) or not len(times):return
+  t,x,f=self.signal_arrays(times,raw,filtered)
+  if not len(t):return
   for ident,trial in list(self.pending.items()):
    onset=trial['onset'];selected=self.session['window']
    for window,(lo,hi) in WINDOWS.items():
@@ -260,7 +295,9 @@ class TypingLab:
     self.rows.append(trial);self.count_word(trial);self.trialfile.write(json.dumps(trial)+'\n');self.trialfile.flush();os.fsync(self.trialfile.fileno());self.last_epoch=dict(times=(t[ep]-onset)[::4].tolist(),values=[[float(v) if np.isfinite(v) else None for v in row] for row in wave[::4]],label=trial['typed'],accepted=trial['accepted']);del self.pending[ident];self.revision+=1
   self.maybe_fit()
  def live_predict(self,times,raw,filtered):
-  if not self.running or not self.sequence_model or not len(times) or time.time()-self.last_live_prediction<1:return
+  if not self.running or getattr(self,'signal_paused',False) or not self.sequence_model or not len(times) or time.time()-self.last_live_prediction<1:return
+  times,raw,filtered=self.signal_arrays(times,raw,filtered)
+  if not len(times):return
   self.last_live_prediction=time.time()
   seq,q,pos,quality=context_tokens(times,raw,filtered,float(times[-1])+.0001,self.session.get('history_seconds',30),0)
   if quality['usable']:
@@ -296,7 +333,7 @@ class TypingLab:
   if not self.running:return self.status()
   for trial in self.pending.values():
    trial.update(incomplete=True,stop_reason=reason);trial['accepted']={w:False for w in [*WINDOWS,'context']};trial['reasons']={w:['Recording stopped before full epoch was saved'] for w in [*WINDOWS,'context']};self.rows.append(trial);self.count_word(trial);self.trialfile.write(json.dumps(trial)+'\n')
-  self.pending={};self.running=False;self.session.update(ended=time.time(),stop_reason=reason);self._save_session()
+  self.pending={};self.running=False;self.session.update(ended=time.time(),stop_reason=reason,decoder_report=self.reports.get(self.session.get('window','context')));self._save_session()
   for f in (self.eventfile,self.trialfile):f.flush();os.fsync(f.fileno())
   for f in (self.rawfile,self.eventfile,self.trialfile):f.close()
   return self.status()
@@ -310,4 +347,4 @@ class TypingLab:
   key=(self.revision,len(self.rows),id(self.rows))
   if getattr(self,'_semantic_key',None)!=key:self._semantic=phrase_examples(self.rows);self._semantic_key=key
   semantic=self._semantic
-  return dict(lifetime_words=self.total_words,session_count=len(self.recording_sessions),recording_minutes=self.recording_minutes(),semantic_blocks=len(set(r['block'] for r in semantic)),semantic_phrases=self.reports['context'].get('phrases',len(semantic)),dataset_scope='Cumulative training from all eligible archived sessions; recent '+str(MAX_WORDS)+' words retained for live display',resource_policy='Disk-backed feature/embedding cache · bounded training batches · one CPU thread · 180-second worker limit · 256 retrieval candidates · 10 GiB disk reserve',capture_preview=self.capture_preview if self.running else {},capture_status=self.capture_status,erp=erp,running=self.running,session=self.session,counts=dict(counts.most_common(20)),total=len(self.rows),accepted=sum(counts.values()),rejected=rejected,pending=len(self.pending),prediction=self.prediction,decoder=self.reports[w],fitting=self.fitting,last_epoch=self.last_epoch,revision=self.revision)
+  return dict(session_stats=dict(words=self.session_word_counts.get((self.session or {}).get('id'),0),recent_phrases=sum(r['session']==(self.session or {}).get('id') for r in semantic)),lifetime_words=self.total_words,session_count=len(self.recording_sessions),recording_minutes=self.recording_minutes(),semantic_blocks=len(set(r['block'] for r in semantic)),semantic_phrases=self.reports['context'].get('phrases',len(semantic)),dataset_scope='Cumulative training from all eligible archived sessions; recent '+str(MAX_WORDS)+' words retained for live display',resource_policy='Disk-backed feature/embedding cache · bounded training batches · one CPU thread · 180-second worker limit · 256 retrieval candidates · 10 GiB disk reserve',capture_preview=self.capture_preview if self.running else {},capture_status=self.capture_status,erp=erp,running=self.running,signal_paused=self.running and getattr(self,'signal_paused',False),session=self.session,counts=dict(counts.most_common(20)),total=len(self.rows),accepted=sum(counts.values()),rejected=rejected,pending=len(self.pending),prediction=self.prediction,decoder=self.reports[w],fitting=self.fitting,last_epoch=self.last_epoch,revision=self.revision)

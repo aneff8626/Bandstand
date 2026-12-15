@@ -1,0 +1,10 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('web/writing-semantics.js','utf8'),ctx);
+const check=(d,stale=false)=>ctx.writingInferenceActivity(d,stale,100);
+assert.equal(check({running:false}).active,false);
+assert.equal(check({running:true}).label,'Collecting training data');
+const d={running:true,prediction:{generated_at:99,candidates:[{}]}};
+assert.equal(check({...d,signal_paused:true}).active,false);assert.equal(check(d).active,true);assert.equal(check(d,true).active,false);
+assert.equal(check({...d,session:{source:'simulation'}}).active,false);
+assert.equal(check({...d,prediction:{generated_at:70,candidates:[{}],live:true}}).label,'Waiting for usable EEG');
+assert.equal(check({...d,prediction:{generated_at:99,candidates:[],live:true}}).active,false);
+console.log('EEG indicator: fresh estimates only, stopped/untrained/stale/synthetic suppression passed');
