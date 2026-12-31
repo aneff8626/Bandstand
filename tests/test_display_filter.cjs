@@ -10,3 +10,6 @@ const samples=f=>({times:Array.from({length:2048},(_,i)=>30+i/256),values:Array.
 const rms=v=>Math.sqrt(v.slice(1024).reduce((s,r)=>s+r[0]**2,0)/1024);
 const ten=rms(ctx.displayTrace(samples(10)).values);vm.runInContext("displayFilterKey=''",ctx);const slow=rms(ctx.displayTrace(samples(.1)).values);vm.runInContext("displayFilterKey=''",ctx);const fast=rms(ctx.displayTrace(samples(100)).values);
 assert(ten>slow*4);assert(ten>fast*2);console.log('Voltage notch source selection and default full-rate bandpass preserve 10 Hz while attenuating drift and high frequencies');
+const trainerSource=fs.readFileSync('web/artifact-training.js','utf8');
+assert.match(trainerSource,/api\('developer\/live',\{id:capture.id,notch:\$\('spectrumNotch'\)\?\.checked!==false/);
+assert.match(trainerSource,/artifactGrouping='condition';artifactFilters=\{highpass:0,lowpass:0,notch:true\}/);

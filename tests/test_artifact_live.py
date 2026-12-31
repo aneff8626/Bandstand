@@ -43,7 +43,10 @@ class ArtifactLive(unittest.TestCase):
    self.assertLess(np.mean(right['waveform'][1]['mean'][FS//2:FS]),-35)
    self.assertNotIn('examples',left);self.assertIsNone(c.live_results(ident,'look_down'))
    with patch('developer_capture.time.time',return_value=119):saved=c.finish(cancel=True)
-   replay=explore_artifact(c.root,ident)
+   unfiltered=c.live_results(ident,'look_left',notch=False)
+   raw=explore_artifact(c.root,ident)
+   np.testing.assert_allclose(raw['by_condition']['look_left']['waveform'][1]['mean'],unfiltered['waveform'][1]['mean'])
+   replay=explore_artifact(c.root,ident,filters={'notch':True})
    np.testing.assert_allclose(replay['by_condition']['look_left']['waveform'][1]['mean'],left['waveform'][1]['mean'])
  def test_per_electrode_clip_flat_and_gap_rejection_keeps_intended_movement(self):
   with tempfile.TemporaryDirectory() as root:

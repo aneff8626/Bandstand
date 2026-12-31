@@ -1,6 +1,53 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const source=fs.readFileSync(__dirname+'/../web/journey.js','utf8');
+const app=fs.readFileSync(__dirname+'/../web/app.js','utf8');
 const nodes=['TP9','AF7','AF8','TP10'].map(ch=>({dataset:{electrode:ch},glow:{style:{}},title:{},artifact:false,querySelector(s){return s==='title'?this.title:this.glow},classList:{toggle(_,v){nodes.find(n=>n.classList===this).artifact=v}}}));
-const c={performance:{now:()=>100},document:{querySelectorAll:s=>s==='[data-electrode]'?nodes:[]},boot:{channels:['TP9','AF7','AF8','TP10']},state:{stale:false,trace:{times:[10,10.1],values:[[0,-10,-15,-20],[0,10,15,20]]},artifact_regions:[{channels:['AF7'],onset:10,offset:10.1}]}};vm.createContext(c);vm.runInContext(source.slice(source.indexOf('let mapLastSample='),source.indexOf('function initHeadsetDisplay')),c);vm.runInContext('drawHeadsetMaps()',c);
+let notch=true;
+const c={$:()=>({checked:notch}),performance:{now:()=>100},document:{querySelectorAll:s=>s==='[data-electrode]'?nodes:[]},boot:{channels:['TP9','AF7','AF8','TP10']},state:{stale:false,trace:{times:[10,10.1],values:[[0,-10,-15,-20],[0,10,15,20]]},artifact_regions:[{channels:['AF7'],onset:10,offset:10.1}]}};vm.createContext(c);
+vm.runInContext(app.slice(app.indexOf('function monitorRegions('),app.indexOf('function renderArtifacts(')),c);
+vm.runInContext(source.slice(source.indexOf('let mapLastSample='),source.indexOf('function initHeadsetDisplay')),c);vm.runInContext('drawHeadsetMaps()',c);
+const mains={channels:['AF8'],onset:10,offset:10.1,mains_only:true};
+c.state.artifact_regions.push(mains);
+assert(!c.monitorRegions().includes(mains));notch=false;assert(c.monitorRegions().includes(mains));notch=true;
 assert.notEqual(nodes[0].glow.style.filter,nodes[1].glow.style.filter);assert.equal(nodes[0].glow.style.opacity,1);assert.equal(nodes[1].glow.style.opacity,.25);assert.equal(nodes[2].glow.style.opacity,1);assert.equal(nodes[3].glow.style.opacity,1);assert(nodes[1].artifact);assert(!nodes[0].artifact);
 c.state.trace.times=[10.3,10.4];vm.runInContext('drawHeadsetMaps()',c);assert(!nodes[1].artifact,'Historical artifacts must clear from current display');assert.equal(nodes[1].glow.style.opacity,1);c.state.stale=true;vm.runInContext('drawHeadsetMaps()',c);assert(nodes.every(n=>n.glow.style.opacity===.08&&!n.artifact));console.log('Headset saturation and artifact opacity, channel-specific artifact rings, expiry and stale state passed.');
+vm.runInContext(app.slice(app.indexOf('function blinkRegion('),app.indexOf('function drawArtifactLabels(')),c);
+const blink={onset:2,offset:2.1,kind:'ocular',label:'probable blink',channels:['TP9','TP10']};
+const clipped={onset:2.03,offset:2.04,kind:'noise',label:'signal clipping',channels:['TP9']};
+assert(c.visibleArtifact(blink)&&c.visibleArtifact(clipped));
+const labels=c.artifactCaptions([blink,clipped],['TP9']);
+assert.equal(labels.length,1);assert.equal(c.artifactCaption(labels[0]),'👁 blink');
+assert.equal(c.artifactCaption(c.artifactCaptions([blink],['TP10'])[0]),'👁 blink');
+assert.equal(c.artifactCaption(clipped),'');
+assert.equal(c.artifactCaptions([blink,{...clipped,offset:2.6}],['TP9']).length,2);
+const generic={...clipped,label:'Contact / electrode noise',onset:1.98,offset:2.14};
+c.state.artifact_regions=[blink,clipped,generic].map(r=>({...r,active:true}));
+assert.deepStrictEqual([...c.liveArtifactWarnings()],['Probable blink']);
+assert.equal(c.artifactDescription(c.artifactCaptions([blink,clipped,generic],['TP9'])[0]),'Probable blink');
+assert.equal(c.artifactDescription(generic),'');
+assert.equal(c.artifactCaption({...blink,label:'Blink',clipped:true}),'👁 blink');
+assert.equal(c.artifactCaptions([blink,{...generic,channels:['AF7']}],c.boot.channels).length,2);
+for(const label of ['Muscle tension','Muscle activity','Jaw clench / facial tension','Muscle contraction']){
+ assert.equal(c.artifactDescription({label}),'Muscle');assert.equal(c.artifactCaption({label}),'💢');
+}
+const poorContact={label:'flat signal / probable poor contact'};
+assert.equal(c.artifactDescription(poorContact),'Electrode contact');
+assert.equal(c.artifactCaption(poorContact),'●');
+for(const label of ['unrecognized','Channel noise','signal clipping','Contact / electrode noise']){
+ assert.equal(c.artifactCaption({label}),'');assert.equal(c.artifactDescription({label}),'');
+}
+c.state.artifact_regions=[];c.state.live_artifacts=['probable blink*','Muscle tension*','signal clipping'];
+assert.deepStrictEqual([...c.liveArtifactWarnings()],['Probable blink','Muscle']);
+const legend=fs.readFileSync(__dirname+'/../web/index.html','utf8').match(/class="artifact-key"[^>]*>(.*?)<\/p>/)[1].replace(/<[^>]*>/g,'');
+assert.equal(legend,'👁 Eye movements · 💢 Muscle · ● Electrode contact');
+const lateral={kind:'ocular',label:'possible horizontal saccade',channels:['AF7','AF8'],onset:1,offset:1.045};
+assert(c.visibleArtifact(lateral));
+assert.equal(c.artifactCaption(lateral),'👁 lateral');
+const tension={kind:'noise',label:'Muscle tension',channels:['TP9'],onset:2,offset:2.5};
+assert.deepEqual([...c.artifactCaptions([generic,tension],['TP9'])],[tension]);
+assert.deepEqual([...c.artifactCaptions([tension,generic],['TP9'])],[tension]);
+assert.equal(c.artifactCaptions([{...generic,channels:['TP9','TP10']},tension],['TP9','TP10']).length,2);
+assert.equal(c.artifactCaptions([{...generic,onset:1,offset:1.8},tension],['TP9']).length,2);
+assert.equal(c.artifactCaptions([{...generic,label:'data loss'},tension],['TP9']).length,2);
+c.state.artifact_regions=[generic,tension].map(e=>({...e,active:true}));
+assert.deepEqual([...c.liveArtifactWarnings()],['Muscle']);

@@ -4,7 +4,7 @@ from analysis import FS, CHANNELS
 
 MAX_PREVIEW_TRIALS = 6
 
-def preview_artifact(record, rows, selection=None):
+def preview_artifact(record, rows, selection=None, *, notch=True, notched=None):
     from artifact_explorer import analyze_artifact
     if not rows:return None
     # Only complete trials enter the preview. Preserve all acquired samples on disk;
@@ -33,10 +33,21 @@ def preview_artifact(record, rows, selection=None):
     action=record.get('requested_action') or record['action']
     mode='power' if action in ('talking','jaw_clench','smile') else 'waveform'
     x=np.asarray(rows,float).reshape(-1,9)
-    data=analyze_artifact(subset,x[:,0],x[:,1:5],condition='all',members=list({v.get('action',action) for v in selected}),live=True,stage=mode)
+    raw=x[:,1:5]
+    values=raw
+    if notch:
+        if notched is not None and len(notched)==len(raw):
+            values=np.asarray(notched,float)
+        else:
+            # Direct callers without the live engine's parallel notch stream.
+            from analysis import Filters
+            values=Filters(notch_only=True).process(raw)
+        # A smaller filtered value must not conceal unusable input.
+        values=np.where(np.isfinite(raw)&(np.abs(raw)<999),values,np.nan)
+    data=analyze_artifact(subset,x[:,0],values,condition='all',members=list({v.get('action',action) for v in selected}),live=True,stage=mode)
     # Send only the four plots' ingredients; do not serialize example waveforms,
     # return maps or all utterance/place/manner groups into the UI every few seconds.
     names=('id','action','channels')+(('times','waveform','quiet_waveform') if mode=='waveform' else ('frequencies','spectra'))
     result={k:data[k] for k in names}
-    result.update(preview=True,mode=mode,action=chosen or action,preview_limit=MAX_PREVIEW_TRIALS,completed_cues=len(pairs),conditions=[] if action=='talking' else conditions)
+    result.update(preview=True,notch=notch,mode=mode,action=chosen or action,preview_limit=MAX_PREVIEW_TRIALS,completed_cues=len(pairs),conditions=[] if action=='talking' else conditions)
     return result

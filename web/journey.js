@@ -65,6 +65,7 @@ function initJourney(){
  journeySetup().append(participant);
  const dock=document.createElement('section');dock.id='eegDock';dock.setAttribute('aria-label','Live EEG monitor');dock.innerHTML='<div class="dock-heading"><span id="dockState" role="status">Starting EEG service…</span><button id="dockToggle" aria-expanded="true">Hide EEG</button></div><div id="dockSignal"></div>';
  dock.querySelector('#dockSignal').append(createHeadsetMap('Open headset setup',()=>{if(!state||state.stale||$('dockSignal')?.querySelector('.map-disconnected')){const button=$('connectMuse');if(button&&!button.disabled)button.click();else toast('Preparing Bluetooth — please wait.')}else journeyGo('headset')}));header.insertBefore(dock,header.querySelector('#journeyAccount'));
+ dock.before($('sourceControl'));
  $('dockToggle').onclick=()=>{const hidden=!$('dockSignal').hidden;$('dockSignal').hidden=hidden;$('dockToggle').textContent=hidden?'Show EEG':'Hide EEG';$('dockToggle').setAttribute('aria-expanded',String(!hidden));document.body.classList.toggle('eeg-view-hidden',hidden)};
  const brief=document.createElement('div');brief.id='journeyBrief';brief.innerHTML='<h2 id="briefTitle"></h2><p id="briefTask"></p><p id="briefDuration" class="muted"></p><div class="brief-actions"><button id="briefAdvanced">Advanced settings</button><button id="briefProtocol">Additional protocol details</button></div>';
  document.querySelector('.setup').prepend(brief);$('briefAdvanced').onclick=event=>{event.preventDefault();const panel=$('advancedSettings');panel.open=!panel.open;};$('briefProtocol').onclick=()=>$('expectedResults').closest('dialog').showModal();
@@ -86,9 +87,7 @@ function journeyTick(){
  const contribute=$('contributeNav');contribute.hidden=!contribute.classList.contains('needs-choice');
  const name=!state?'Starting EEG service…':state?.source==='simulation'?'Demo EEG':state&&!state.stale?'Live EEG · 4 channels':'Waiting for EEG';if($('dockState').textContent!==name)$('dockState').textContent=name;
  const runButton=document.querySelector('[data-step="run"]');runButton.disabled=!chosenActivityTitle;setJourneyStepLabel(runButton,running?'4 Recording ●':'4 Run');runButton.classList.toggle('step-recording',running);
- if(boot?.capabilities?.windows_preview&&state?.source==='simulation'){$('connectMuse').disabled=false;$('connectMuse').textContent='Connect Muse · experimental';$('connectMuse').title='Windows Bluetooth: requires a nearby Muse and a Bluetooth LE adapter';}
  drawHeadsetMaps();
- const connection=$('connectMuse');if(state&&!state.stale&&!boot?.capabilities?.windows_preview){connection.textContent=state.source==='simulation'?'◉ Demo':'● Streaming';connection.title='Device connected, streaming'}
  if(protocol){const design=['custom','custom_erp'].includes(protocol.id)?customDraft(protocol):null;const key=protocol.id+'/'+$('trialCount').value+JSON.stringify(design);if(key!==journeyLastBrief){journeyLastBrief=key;$('briefTitle').textContent=protocol.title;$('briefTask').textContent=participantInstruction(protocol.id);const duration=design?(design.conditions.length*design.repetitions*(design.duration_ms+design.interval_ms)+(design.break_every?Math.floor((design.conditions.length*design.repetitions-1)/design.break_every)*design.break_ms:0))/60000:(Number($('trialCount').value)||protocol.trials)*((protocol.stim_ms[0]+protocol.stim_ms[1]+protocol.isi_ms[0]+protocol.isi_ms[1])/2)/60000+(protocol.mode==='erp'?Math.floor(((Number($('trialCount').value)||protocol.trials)-1)/40)/6:0)+2/60;$('briefDuration').textContent='Time: about '+Math.max(1,Math.ceil(duration))+(Math.max(1,Math.ceil(duration))===1?' minute':' minutes')+(protocol.mode==='erp'?' · ERP':' · Spectral power')}}
 }
 async function journeyCapture(path,body){
@@ -136,7 +135,7 @@ function drawHeadsetMaps(){
   if(live&&index>=0)for(let i=trace.times.length-1;i>=0&&trace.times[i]>=end-.25;i--){const v=trace.values[i]?.[index];if(Number.isFinite(v)){sum+=v*v;total+=v;n++}}
   const rms=n?Math.sqrt(Math.max(0,sum/n-(total/n)**2)):0,level=n?Math.min(3,Math.max(.03,rms/8)):.03;
   const glow=node.querySelector('.electrode-glow');glow.style.fill=typeof colors!=='undefined'?colors[index]:'#346a9d';glow.style.filter=`saturate(${live?level:0})`;
-  const artifact=live&&(state.artifact_regions||[]).some(r=>r.channels?.includes(ch)&&r.onset<=end&&r.offset>=end-.2);
+  const artifact=live&&monitorRegions().some(r=>r.channels?.includes(ch)&&r.onset<=end&&r.offset>=end-.2);
   glow.style.opacity=!live?.08:artifact?.25:1;node.classList.toggle('has-artifact',!!artifact);node.querySelector('title').textContent=ch+(n?': '+rms.toFixed(1)+' µV RMS'+(artifact?' · recent artifact':''):': no current signal');
  }
 }
@@ -146,85 +145,1175 @@ function headsetHelp(label,nodes){
  queueMicrotask(()=>{const previous=button.previousElementSibling;if(previous?.classList.contains('info-dot')&&previous._helpDialog){const target=previous._helpDialog,close=target.lastElementChild;target.insertBefore(personalElement('h3',label),close);for(const node of nodes)target.insertBefore(node,close);previous.setAttribute('aria-label','More information');previous.title='More information';button.remove();dialog.remove()}});return button;
 }
 function headsetTextHelp(label,nodes){
- const button=headsetHelp(label,nodes);button.textContent=label;button.className='settings-help-label';button.title='About '+label.toLowerCase();return button;
+ const button=personalElement('button',label,'settings-help-label');
+ button.type='button';
+ button.helpNodes=nodes;
+ return button;
+}
+function installHeadsetHints(settings){
+ const tip=personalElement('div',undefined,'headset-hint');
+ tip.id='headsetHint';tip.hidden=true;tip.setAttribute('role','tooltip');
+ document.body.append(tip);
+ let active=null,first,more,leave;
+ function cancel(){clearTimeout(first);clearTimeout(more);clearTimeout(leave)}
+ function close(){
+  cancel();
+  if(active){
+   active.anchor.classList.remove('hint-active');
+   active.control.removeAttribute('aria-describedby');
+  }
+  active=null;tip.hidden=true;
+ }
+ function show(full){
+  if(!active||!active.anchor.getClientRects().length){close();return}
+  const {anchor,control,title,short,nodes}=active;
+  tip.replaceChildren(personalElement('strong',title));
+  tip.classList.toggle('expanded',full);
+  if(full)tip.append(...nodes);
+  else{
+   tip.append(personalElement('p',short),personalElement('small','Keep hovering for more context'));
+   more=setTimeout(()=>show(true),4000);
+  }
+  tip.hidden=false;
+  tip.scrollTop=0;
+  control.setAttribute('aria-describedby',tip.id);
+  const r=anchor.getBoundingClientRect(),panel=settings.getBoundingClientRect();
+  const x=panel.left>tip.offsetWidth+16?panel.left-tip.offsetWidth-6:r.right+6;
+  tip.style.left=Math.max(8,Math.min(x,innerWidth-tip.offsetWidth-8))+'px';
+  tip.style.top=Math.max(8,Math.min(r.top-8,innerHeight-tip.offsetHeight-8))+'px';
+ }
+ function start(item,immediate=false){
+  clearTimeout(leave);
+  if(active===item&&!immediate)return;
+  close();active=item;
+  item.anchor.classList.add('hint-active');
+  if(immediate)show(true);
+  else first=setTimeout(()=>show(false),1500);
+ }
+ function dismiss(){
+  clearTimeout(leave);
+  if(tip.hidden)close();
+  else leave=setTimeout(close,250);
+ }
+ function bind(anchor,control,title,short,nodes){
+  const item={anchor,control,title,short,nodes};
+  anchor.addEventListener('pointerenter',()=>start(item));
+  anchor.addEventListener('pointerleave',dismiss);
+  anchor.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))start(item)});
+  anchor.addEventListener('focusout',dismiss);
+  if(control.helpNodes)control.addEventListener('click',()=>start(item,true));
+ }
+ const intros={
+  contactHelpLink:'Each card estimates how well one electrode is picking up a signal.',
+  frequencyFiltersHeading:'Filters reduce selected frequencies in the EEG preview.',
+  motionHelpLink:'The colors show rotation about each headset axis and acceleration along it.',
+  oxygenHelpLink:'This headset has no calibrated oxygen saturation estimate in Bandstand.',
+  spectrumHeading:'The window length applies to all visible power spectra.',
+  groupingHeading:'Choose which electrodes share a plot and how frequencies are grouped.'
+ };
+ for(const button of settings.querySelectorAll('.settings-help-label')){
+  bind(button.closest('.setting-switch')||button,button,button.textContent,intros[button.parentElement.id],button.helpNodes);
+ }
+ function row(id,title,short,detail){
+  const control=settings.querySelector('#'+id);
+  const anchor=control.closest('label')||control;
+  bind(anchor,control,title,short,[personalElement('p',short),personalElement('p',detail)]);
+ }
+ row('spectrumWindow','Window length','Choose how many recent seconds contribute to each spectrum.','Longer windows give steadier estimates and reveal slower rhythms. Short windows respond faster. During startup, each plot uses the data available so far.');
+ row('showEEG','EEG','Show the electrical signals recorded by the headset.','Time series shows voltage in microvolts. Power spectrum shows how that signal is distributed across frequencies. Use the electrode labels on either plot to control visibility.');
+ row('displayHighPass','High pass','Reduce EEG drift below the selected frequency.','Higher cutoffs also reduce slow EEG activity. Choose a cutoff below the low-pass frequency. These filters only affect the preview.');
+ row('displayLowPass','Low pass','Reduce EEG activity above the selected frequency.','Raise the cutoff or turn this off to inspect high frequencies, including muscle activity and electrical interference.');
+ row('spectrumNotch','60 Hz notch','Reduce interference near 60 Hz in the EEG preview.','Electrical equipment can introduce a strong peak near 60 Hz. Turn this off to inspect the peak and nearby frequencies.');
+ row('bandGrouping','Group by frequency bands','Sum power within each band instead of drawing a continuous spectrum.','The bars show integrated power in µV². Switch back to the curve in µV²/Hz to see individual peaks.');
+ row('groupElectrodes','Group by electrodes','Choose which electrodes appear together.','Each electrode keeps its own measurements and color when grouped. These settings only change how the graphs are arranged.');
+ const layouts={
+  all:['Compare all electrodes on one plot.','Use the labels above the plot to hide individual electrodes.'],
+  lr:['Show separate plots for the left and right sides.','Each plot pairs a frontal electrode with the temporal electrode on the same side.'],
+  ft:['Show frontal and temporal electrodes in separate plots.','Within each plot, compare the left and right sides of the headset.'],
+  separate:['Give each electrode its own spectrum.','Use this layout when several curves overlap and you want to inspect individual peaks.']
+ };
+ for(const radio of settings.querySelectorAll('#spectrumGrouping input')){
+  const label=radio.closest('label'),[short,detail]=layouts[radio.value];
+  bind(label,radio,label.textContent.trim(),short,[personalElement('p',short),personalElement('p',detail)]);
+ }
+ row('showOptics','fNIRS','Each side collects 20 usable seconds, pausing during brief interruptions.','Head motion alone does not invalidate a reading. Bandstand checks each side for abrupt optical changes. It repairs brief spikes and aligns small, stable shifts. A large sustained shift or reconnection can start a new baseline. Amber marks corrections or estimates that rely on fewer readings. Red marks unusable data. These are experimental previews.');
+ row('showPhysiology','Physiology','Show pulse information from the optical sensors.','Heart rate is estimated from repeated changes in light intensity. Red shading marks periods of poor signal quality.');
+ row('showHeart','Heart rate','Estimate beats per minute from the pulse signal.','The rate needs several beats to update. Movement and loose contact can make the estimate unreliable.');
+ row('showRespiration','Respiration','Breathing rate is currently unavailable.','The pulse signal has not yielded a reliable breathing rate, so this option is disabled.');
+ row('showRawSensors','Display all raw sensors','Inspect sensor readings before the usual display processing.','The view includes EEG, overall motion and available optical channels. The optical values are light readings before conversion to hemoglobin estimates.');
+ tip.addEventListener('pointerenter',()=>clearTimeout(leave));
+ tip.addEventListener('pointerleave',dismiss);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active)close()});
+ document.addEventListener('pointerdown',e=>{if(!tip.contains(e.target))close()});
+ document.addEventListener('scroll',e=>{if(active&&!tip.contains(e.target))close()},true);
+ window.addEventListener('resize',close);
 }
 function initHeadsetDisplay(){
  const panel=$('signalPanel'),row=panel.querySelector('.signal-help-row');$('headsetSetup').querySelector(':scope > summary').hidden=true;
  document.body.classList.add('show-raw-eeg');
- const map=createHeadsetMap('Live EEG amplitude by electrode');map.id='headsetAmplitude';map.hidden=true;$('traceScaleLabel').after(map);
  const oldContact=[...row.children].find(d=>d.querySelector('summary')?.textContent==='Electrode contact'),oldSignal=[...row.children].find(d=>d.querySelector('summary')?.textContent==='Signal details');
  const scale=$('displayScale').closest('label'),filters=panel.querySelector('.display-filter-controls');
  const toolbar=document.createElement('div');toolbar.className='signal-toolbar';
  const contactNodes=oldContact?[...oldContact.querySelector('.signal-help-body').children].filter(n=>!n.textContent.includes('Click an electrode')):[];
- const contactHead=document.createElement('div');contactHead.className='contact-help-row';contactHead.append(headsetHelp('Estimated electrode contact',contactNodes));$('contactReadout').before(contactHead);
- const motion=$('motionReadout');motion.hidden=true;map.after(motion);const motionPlot=document.createElement('canvas');motionPlot.id='motionTrace';motionPlot.height=260;motionPlot.hidden=true;motion.after(motionPlot);
+ contactNodes.unshift(personalElement('p','The four cards estimate electrode contact from the EEG signal and show peak-to-peak voltage. This connection does not measure impedance in kΩ. These cards are read-only. Use the electrode labels on the graphs to hide or restore traces.'));
+ const motion=$('motionReadout');motion.hidden=true;$('traceScaleLabel').after(motion);const motionPlot=document.createElement('canvas');motionPlot.id='motionTrace';motionPlot.height=260;motionPlot.hidden=true;motion.after(motionPlot);
  scale.remove();
- const detail=document.createElement('div');detail.innerHTML='<p>Reference: FPz. Separate reference/ground traces are unavailable.</p><p>Dotted edges indicate off-scale voltage. Artifact labels are estimates; events under 150 ms are hidden but retained.</p>';
+ const detail=document.createElement('div');detail.innerHTML='<p>Reference: FPz. Separate reference/ground traces are unavailable.</p><p>The cards report raw peak-to-peak voltage. With the 60 Hz notch on, interference resolved by the filter stays on the card without a red overlay. Artifact labels are estimates. Events under 150 ms are hidden on the voltage trace. Analysis still checks the raw samples.</p>';
  const loss=$('loss');if(loss){const line=document.createElement('p');line.append(loss);detail.append(line)}
+ const diagnostics=document.createElement('p');diagnostics.id='signalDiagnostics';detail.append(diagnostics);
  const signalNodes=[detail];
  toolbar.append(headsetHelp('Signal details',signalNodes));
- const settings=document.createElement('aside');settings.id='headsetDisplaySettings';settings.hidden=true;settings.className='display-settings-dialog';settings.setAttribute('aria-label','Display settings');settings.innerHTML='<section class="display-settings-section"><h3>Additional views</h3><label class="setting-switch"><input id="showHeadset" type="checkbox"> Show 2D scalp view</label><div class="setting-switch"><input id="showMotion" type="checkbox" aria-label="Show rotation / acceleration"><span id="motionHelpLink"></span></div></section><section class="display-settings-section"><h3 id="frequencyFiltersHeading"></h3><div id="displayFiltersSlot"></div></section><section id="spectrumAdvanced" class="display-settings-section"><h3>Power spectrum options</h3><div id="spectrumOptions"></div></section>';
- settings.querySelector('#displayFiltersSlot').append(filters);scale.hidden=true;panel.append(scale);
- const motionHelp=document.createElement('p');motionHelp.textContent='Rotation is angular velocity (°/s), not orientation. Motion traces use 0.5-second display smoothing and a 150 ms playback buffer. Late or duplicate timestamps never fall back to unsmoothed samples; gaps break the line. Recorded motion and artifact detection are unchanged. Acceleration includes gravity.';const motionLink=headsetTextHelp('Rotation / acceleration',[motionHelp]);settings.querySelector('#motionHelpLink').append(motionLink);
- const filterHelp=document.createElement('p');filterHelp.textContent='Voltage defaults to 1–30 Hz using first-order causal display filters. The 60 Hz notch switch applies to voltage and power spectrum. High/low-pass controls apply only to voltage; the PSD retains its full range. Recorded data and analysis filters are unchanged.';settings.querySelector('#frequencyFiltersHeading').append(headsetTextHelp('Frequency filters',[filterHelp]));
- const traceGroup=document.createElement('div');traceGroup.className='trace-and-settings';const traceColumn=document.createElement('div');traceColumn.className='trace-column';$('trace').before(traceGroup);traceGroup.append(traceColumn,settings);for(const el of [$('trace'),$('traceEmpty'),$('traceScaleLabel'),map,motion,motionPlot])traceColumn.append(el);
- const collapse=personalButton('›',()=>toggleSettings(false));collapse.className='display-settings-collapse';collapse.title='Close display settings';collapse.setAttribute('aria-label','Close display settings');collapse.hidden=true;traceGroup.append(collapse);
- const toggleSettings=visible=>{settings.hidden=!visible;collapse.hidden=!visible;traceGroup.classList.toggle('settings-open',visible);open.setAttribute('aria-expanded',String(visible));window.dispatchEvent(new Event('resize'))};
- const open=personalButton('Display settings',()=>toggleSettings(settings.hidden));open.id='headsetDisplayToggle';open.className='display-settings-toggle';open.setAttribute('aria-expanded','false');open.setAttribute('aria-controls','headsetDisplaySettings');const displayHeader=personalElement('div',undefined,'headset-display-header'),settingsHeading=personalElement('div',undefined,'display-settings-heading');settingsHeading.append(open);displayHeader.append(settingsHeading);traceGroup.before(displayHeader);
+ const settings=document.createElement('aside');settings.id='headsetDisplaySettings';settings.hidden=true;settings.className='display-settings-dialog';settings.setAttribute('aria-label','Display settings');settings.innerHTML=`
+ <section class="display-settings-section" id="spectrumSettings" hidden>
+  <h3 id="spectrumHeading"></h3>
+  <label id="spectrumOptions" class="spectrum-setting-row">Window length
+   <select id="spectrumWindow" aria-label="Window length">
+    <option value="2">2 seconds</option><option value="4">4 seconds</option>
+    <option value="8" selected>8 seconds</option><option value="16">16 seconds</option><option value="30">30 seconds</option>
+   </select>
+  </label>
+ </section>
+ <section class="display-settings-section" id="signalSwitches">
+  <label class="setting-switch"><input id="showEEG" type="checkbox" checked> EEG</label>
+  <div id="eegFilterSection" class="sensor-children">
+   <div class="setting-switch"><input id="showContactCards" type="checkbox" checked aria-label="Estimated contact" aria-controls="contactReadout"><span id="contactHelpLink"></span></div>
+   <h3 id="frequencyFiltersHeading"></h3>
+   <div id="displayFiltersSlot" class="sensor-children"></div>
+   <div id="spectrumAdvanced" hidden>
+    <h3 id="groupingHeading"></h3>
+    <div class="sensor-children">
+     <label class="setting-switch"><input id="bandGrouping" type="checkbox"> Group by frequency bands</label>
+     <div id="groupElectrodes" class="setting-switch">Group by electrodes</div>
+     <div id="spectrumGrouping" class="sensor-children" role="radiogroup" aria-labelledby="groupElectrodes">
+      <label class="setting-switch"><input type="radio" name="spectrumLayout" value="all" checked> All together</label>
+      <label class="setting-switch"><input type="radio" name="spectrumLayout" value="lr"> Left / right</label>
+      <label class="setting-switch"><input type="radio" name="spectrumLayout" value="ft"> Frontal / temporal</label>
+      <label class="setting-switch"><input type="radio" name="spectrumLayout" value="separate"> All separate</label>
+     </div>
+    </div>
+   </div>
+  </div>
+  <div id="opticsSetting" hidden>
+   <label class="setting-switch"><input id="showOptics" type="checkbox"> fNIRS</label>
+  </div>
+  <div id="physiologySetting" hidden>
+   <label class="setting-switch"><input id="showPhysiology" type="checkbox"> Physiology</label>
+   <div class="sensor-children" id="physChoices" hidden>
+    <label class="setting-switch"><input id="showHeart" type="checkbox" checked> Heart rate</label>
+    <label class="setting-switch disabled-sensor"><input id="showRespiration" type="checkbox" disabled> Respiration · unavailable</label>
+    <div class="setting-switch disabled-sensor"><input disabled aria-label="SpO₂ unavailable" type="checkbox"><span id="oxygenHelpLink"></span></div>
+   </div>
+  </div>
+  <div class="setting-switch"><input id="showMotion" type="checkbox" aria-label="Show rotation / acceleration"><span id="motionHelpLink"></span></div>
+  <label class="setting-switch" id="rawSensorSetting"><input id="showRawSensors" type="checkbox"> Display all raw sensors</label>
+ </section>
+`;
+ const explain=(id,title,lines)=>settings.querySelector('#'+id).append(headsetTextHelp(title,lines.map(t=>personalElement('p',t))));
+ explain('oxygenHelpLink','SpO₂ · unavailable',['The headset provides light intensities. A trustworthy percentage requires a calibration for these specific sensors and wavelengths.']);
+ settings.querySelector('#displayFiltersSlot').append(filters);
+ scale.hidden=true;panel.append(scale);
+ const motionHelp=document.createElement('p');motionHelp.textContent='X shows side tilt, Y nodding and Z turning. In the Muse 2 and Athena time series, downward nods and left turns point up on the graph. The raw sensor view preserves the original signs. The accelerometer measures in g and includes gravity, so tilting the headset changes the readings even when you hold still. The preview smooths each trace over about 0.1 seconds. The spectrum uses unsmoothed readings with the mean removed.';const motionLink=headsetTextHelp('Rotation / acceleration',[motionHelp]);settings.querySelector('#motionHelpLink').append(motionLink);
+ settings.querySelector('#contactHelpLink').append(headsetTextHelp('Estimated contact',contactNodes));
+ const filterHelp=document.createElement('p');filterHelp.textContent='The EEG time series and spectra share the high-pass, low-pass and 60 Hz notch settings. Turn off low pass to inspect higher frequencies. These controls change the display only. Saved EEG and analysis stay unchanged.';settings.querySelector('#frequencyFiltersHeading').append(headsetTextHelp('Frequency filters',[filterHelp]));
+ const traceGroup=document.createElement('div');traceGroup.className='trace-and-settings';const traceColumn=document.createElement('div');traceColumn.className='trace-column';$('trace').before(traceGroup);traceGroup.append(traceColumn,settings);for(const el of [$('trace'),$('traceEmpty'),$('traceScaleLabel'),motion,motionPlot])traceColumn.append(el);
+ const toggleSettings=visible=>{settings.hidden=!visible;traceGroup.classList.toggle('settings-open',visible);open.setAttribute('aria-expanded',String(visible));arrow.textContent=visible?'›':'‹';window.dispatchEvent(new Event('resize'))};
+ const open=personalButton('Display settings',()=>toggleSettings(settings.hidden));const arrow=personalElement('span','‹','settings-direction');
+ arrow.setAttribute('aria-hidden','true');open.append(arrow);
+ open.id='headsetDisplayToggle';open.className='display-settings-toggle';open.setAttribute('aria-expanded','false');open.setAttribute('aria-controls','headsetDisplaySettings');const displayHeader=personalElement('div',undefined,'headset-display-header'),settingsHeading=personalElement('div',undefined,'display-settings-heading');settingsHeading.append(open);displayHeader.append(settingsHeading);traceGroup.before(displayHeader);
  for(const trace of [$('trace'),$('stageTrace')].filter(Boolean)){
  let drag=null;const startScale=$('displayScale').value;
  trace.addEventListener('pointerdown',e=>{if(e.clientX-trace.getBoundingClientRect().left>40)return;drag={y:e.clientY,value:Number($('displayScale').value)||75};trace.setPointerCapture(e.pointerId);trace.style.cursor='grabbing';e.preventDefault()});
  trace.addEventListener('pointermove',e=>{if(!drag){trace.style.cursor=e.clientX-trace.getBoundingClientRect().left<=40?'grab':'default';return}const value=Math.max(5,Math.min(2000,drag.value*Math.exp((e.clientY-drag.y)/120)));const select=$('displayScale');let option=select.querySelector('[data-drag]');if(!option){option=document.createElement('option');option.dataset.drag='true';select.append(option)}option.value=value;select.value=String(value);$('traceScaleLabel').textContent='±'+value.toFixed(1)+' µV per channel';drawTrace()});
- const stop=()=>{drag=null;trace.style.cursor='grab'};trace.addEventListener('pointerup',stop);trace.addEventListener('pointercancel',stop);trace.style.touchAction='none';
+ const stop=e=>{if(!drag)return;drag=null;const x=e.clientX-trace.getBoundingClientRect().left;trace.style.cursor=x>=0&&x<=40?'grab':''};trace.addEventListener('lostpointercapture',stop);trace.addEventListener('pointerup',stop);trace.addEventListener('pointercancel',stop);trace.style.touchAction='none';
  trace.addEventListener('dblclick',e=>{if(e.clientX-trace.getBoundingClientRect().left>40)return;$('displayScale').value=startScale;$('traceScaleLabel').textContent='±'+Number(startScale).toFixed(1)+' µV per channel';drawTrace(trace.id,trace.id!=='trace')});
  }
- const mapExplanation=document.createElement('p');mapExplanation.textContent='Dots match the voltage-trace colors. Color saturation follows the variation around the mean over the latest 250 ms; it reaches full display saturation at 24 µV. This removes a constant baseline from the display indicator only. Recent artifacts fade the dot; clean samples restore full opacity. No animation is generated when samples stop. A faint red ring marks a recent artifact. Saturation is not contact quality or a brain-state score.';const scalpHelp=headsetHelp('2D scalp view',[mapExplanation]);map.append(scalpHelp);
- $('showHeadset').onchange=()=>map.hidden=!$('showHeadset').checked;$('showMotion').onchange=()=>{motionPlot.hidden=!$('showMotion').checked;drawMotionTraces()};
- initLiveSpectrum(traceColumn);displayHeader.prepend(traceColumn.querySelector('.live-view-tabs'));row.replaceChildren(toolbar);
+ $('showMotion').onchange=()=>{motionPlot.hidden=!$('showMotion').checked;drawMotionTraces()};
+ initLiveSpectrum(traceColumn);initOptics(traceColumn);
+ installHeadsetHints(settings);
+ for(const id of ['opticsPanel','physiologyPanel','motionTrace','rawSensors']){
+  const divider=personalElement('div',undefined,'sensor-divider');
+  divider.setAttribute('aria-hidden','true');$(id).before(divider);
+ }
+ for(const id of ['opticsLeft','opticsRight'])bindOpticalFrequency($(id));
+ bindFrequencyDrag(motionPlot,()=>motionRangeHz,setMotionRange,26);
+ displayHeader.prepend(traceColumn.querySelector('.live-view-tabs'));row.replaceChildren(toolbar);
  $('start').onclick=()=>{preflightOverride=true;preflightContactRejected=false;void beginRun()};
  $('briefTask').hidden=true;const instructionToggle=personalButton('Click for instructions',()=>{$('briefTask').hidden=!$('briefTask').hidden;instructionToggle.setAttribute('aria-expanded',String(!$('briefTask').hidden))});instructionToggle.setAttribute('aria-expanded','false');instructionToggle.setAttribute('aria-controls','briefTask');$('briefTask').before(instructionToggle);
- $('disconnectMuse').textContent='Disconnect';$('disconnectMuse').title='Disconnect headset';
+ $('eegLabel').before($('contactReadout'));
+ const footer=personalElement('div',undefined,'voltage-footer');
+ $('traceScaleLabel').before(footer);
+ const key=panel.querySelector('.artifact-key');
+ footer.append(key,$('traceScaleLabel'));
+ const spectrumKey=key.cloneNode(true);spectrumKey.classList.add('spectrum-key');
+ $('liveSpectrum').append(spectrumKey);
+ const plot=personalElement('div',undefined,'voltage-plot');
+ const labels=personalElement('div');labels.id='voltageChannels';
+ $('trace').before(plot);plot.append($('trace'),$('traceEmpty'),labels);
+ // One accessible label per voltage row. Leave the rest of the left
+ // gutter available for dragging the voltage scale.
+ for(const ch of boot.channels){
+  const button=personalButton('',()=>toggleHeadsetChannel(ch));
+  button.dataset.channel=ch;
+  button.append(personalElement('span',electrodeLabel(ch)));
+  labels.append(button);
+ }
+ syncVoltageLabels();
 }
 
-function drawMotionTraces(){
- const el=$('motionTrace');if(!el||el.hidden)return;const {ctx,w,h}=canvas('motionTrace'),end=now()-.15,series=state?.motion_trace||{};
- for(const [i,key,label,unit] of [[0,'gyro','Rotation rate','°/s'],[1,'acc','Acceleration','g']]){
- const rows=smoothMotionRows(key,series[key]||[]).filter(r=>r[0]>=end-8&&r[0]<=end),top=i*h/2+22,bottom=(i+1)*h/2-24,mid=(top+bottom)/2;
- const auto=smoothMotionScale(key,Math.max(key==='gyro'?10:1.2,...rows.flatMap(r=>r[1].map(Math.abs))));const max=chartAxis(el,key,-auto,auto,{l:42,t:top,b:bottom},drawMotionTraces,'symmetric',i)[1];text(ctx,label+' · XYZ · ±'+max.toFixed(1)+' '+unit,2,i*h/2+12);
- for(let t=0;t<=8;t++){const x=42+t*(w-55)/8;line(ctx,[[x,top],[x,bottom]],'#e5e9ef');text(ctx,(t-8)+'s',x-5,bottom+15)}line(ctx,[[42,mid],[w-13,mid]],'#d4dce5');
- if(!rows.length||end-rows.at(-1)[0]>1){text(ctx,'Waiting for motion sensor data',48,mid);continue}
- ctx.save();ctx.beginPath();ctx.rect(42,top,w-55,bottom-top);ctx.clip();for(let axis=0;axis<3;axis++)line(ctx,rows.flatMap((r,j)=>[...(j&&r[0]-rows[j-1][0]>.25?[[NaN,NaN]]:[]),[42+(r[0]-end+8)*(w-55)/8,mid-r[1][axis]*(bottom-top)/(2*max)]]),['#198574','#c78e48','#679bb1'][axis],1);ctx.restore();
+// Additional view, independent of the EEG filters. Fetch optical samples only
+// while the plot is visible, and never pass them into the recording pipeline.
+// Native wire positions, not the reordered Muse SDK list. See OpenMuse PR 31.
+// Pair left and right on the same row. Keep ambient readings distinct from LEDs.
+function opticalLayout(width){
+ const groups=width===16?['Red','Amb','730','850']:['730','850'];
+ const sites=width===16?['I','O']:width===8?['O','I']:['I'];
+ if(![4,8,16].includes(width))return [];
+ return sites.flatMap((site,i)=>groups.map((light,j)=>({site,light,index:1+2*(j*sites.length+i)})));
+}
+function spectrumSeconds(){return Number($('spectrumWindow')?.value)||8}
+let opticsSource=null;
+let opticsBusy=false, opticsNext=0, opticsRevision=0, opticsFrame=0;
+let opticalRows=[], opticalWidth=0, opticalPaths=[], opticalEnd=0, opticalLastDraw=0;
+let opticalPSD=null, opticalPSDNext=0, opticalPSDBusy=false, opticalPSDMode=false;
+let pulseNext=0,pulseBusy=false,pulseData={},pulseSamples=[],pulseFilter=null,pulseFailures=[],motionPeriods=[];
+function resetOptics(){
+ monitorData=null;monitorNext=0;opticsRevision++;opticsNext=0;opticalRows=[];opticalPaths=[];opticalEnd=0;
+ opticalPSD=null;opticalPSDNext=0;pulseNext=0;pulseData={};pulseSamples=[];pulseFailures=[];pulseFilter=null;motionPeriods=[];
+ cancelAnimationFrame(opticsFrame);opticsFrame=0;
+}
+const nirsViews=[
+ ['density','Optical density'],['tissue','Tissue hemoglobin'],
+ ['cortical','Cortical hemoglobin'],['activation','Cortical activation']
+];
+let nirsStage='activation',monitorData=null,monitorNext=0,monitorBusy=false;
+let restoreActivation=false;
+function selectNirs(next){
+ if(!nirsViews.some(([key])=>key===next)||$('nirsStep-'+next).hidden)return;
+ restoreActivation=false;
+ setNirsStage(next);
+ refreshOptics();
+}
+function setNirsStage(next){
+ if(next!==nirsStage){
+  nirsStage=next;opticsRevision++;monitorNext=opticalPSDNext=0;monitorData=opticalPSD=null;
+  $('opticsTrace').hidden=true;$('opticsStatus').textContent='';
  }
+ for(const [key] of nirsViews)$('nirsStep-'+key).setAttribute('aria-pressed',String(key===next));
+}
+function initOptics(column){
+ // Reset only at launch. Polls, reconnects and tab changes keep the user's selections.
+ for(const id of ['showEEG','showOptics','showPhysiology','showMotion','showRawSensors']){
+  $(id).checked=id==='showEEG';
+ }
+ $('motionTrace').hidden=true;
+ const view=personalElement('section');view.id='opticsPanel';view.hidden=true;
+ view.innerHTML='<div id="nirsSteps" role="group" aria-label="fNIRS processing stage"></div>'+
+  '<div class="optics-header"><small class="signal-source" id="opticsLabel">fNIRS</small><span id="opticsStatus" role="status"></span></div>'+
+  '<div id="opticsTrace" hidden><canvas id="opticsLeft" aria-label="Left forehead optical channels"></canvas><canvas id="opticsRight" aria-label="Right forehead optical channels"></canvas></div>';
+ const pulse=personalElement('section');pulse.id='physiologyPanel';pulse.hidden=true;
+ pulse.innerHTML='<section id="heartMetric"><div class="pulse-metrics"><strong>Heart rate</strong><small id="pulseChannel"></small><b id="pulseRate" role="status" class="pending">Waiting for pulse data…</b></div>'+
+  '<canvas id="pulseTrace" height="108" hidden aria-label="Pulse waveform, relative amplitude"></canvas></section>';
+ const raw=personalElement('section');raw.id='rawSensors';raw.hidden=true;
+ raw.innerHTML='<small class="signal-source">Raw sensors · 8 seconds</small>'+
+  '<canvas id="rawEEG" aria-label="Unfiltered EEG in microvolts"></canvas>'+
+  '<canvas id="rawMotion" aria-label="Unsmoothed rotation and acceleration"></canvas>'+
+  '<small id="rawOpticsKey">Optical counts · L/R left/right · I/O inner/outer · Red 660 nm · Amb ambient light</small>'+
+  '<div id="rawOptics"><canvas id="rawLeft" aria-label="Left optical counts"></canvas><canvas id="rawRight" aria-label="Right optical counts"></canvas></div>';
+ column.append(view,pulse,$('motionTrace'),raw);
+ nirsViews.forEach(([key,title],index)=>{
+  const button=personalButton('',()=>selectNirs(key));button.id='nirsStep-'+key;
+  button.append(personalElement('span',String(index+1)),document.createTextNode(title));
+  button.setAttribute('aria-pressed',String(key===nirsStage));
+  $('nirsSteps').append(button);
+ });
+ const notes=['The curves show changes in 730 and 850 nm light relative to the median over the last 20 seconds. L and R indicate left and right forehead. Red and ambient readings are only shown under Display all raw sensors.', 'Changes in oxygenated (HbO) and deoxygenated (HbR) hemoglobin add up to total hemoglobin (HbT). The first 20 usable seconds set the baseline. Interruptions pause progress. The measurements include scalp and deeper tissue. Values include unknown light path length (µM·cm).', 'This experimental estimate uses inner channels to reduce superficial blood flow effects in the outer channels. Scalp signals can remain and brain signals can be removed. This correction has not been validated on Athena.', 'An experimental model estimates neural activity from the contrast between corrected oxygenated and deoxygenated hemoglobin. It assumes a vascular response shape, has a six-second delay and has not been validated on Athena.'];
+ const help=headsetHelp('How fNIRS works',[
+  personalElement('h3','Baseline and corrections'),
+  personalElement('p','A baseline needs 20 usable seconds per side. Progress pauses during disturbances and resumes with clean readings. Cortical views need both inner and outer sensors. Reconnecting or a large sustained light change can restart calibration.'),
+  personalElement('p','The motion sensor makes the optical checks more sensitive. Movement alone does not turn estimates red. Amber marks repaired spikes, aligned shifts or estimates noticeably affected by missing readings. Red marks unusable optical data. Optical density stays uncorrected.'),
+  personalElement('p','Cortical activation uses 16 seconds of history. The model can omit damaged blocks and use the surrounding signal. A gap means too much of the relevant signal was lost. Corrections affect this preview only.'),
+  personalElement('p','Drag the frequency axis left to see higher frequencies or right to zoom in. Double-click to reset to 3 Hz. Amber indicates a repaired or partially excluded hemoglobin window. All three hemoglobin curves share the same optical readings. Cortical activation is available in the time view only.'),
+  ...nirsViews.flatMap(([,name],i)=>[personalElement('h3',name),personalElement('p',notes[i])])
+ ]);
+ help.className='nirs-help';$('nirsSteps').append(help);
+ $('showOptics').onchange=refreshOptics;
+ for(const id of ['showEEG','showContactCards','showPhysiology','showHeart','showRawSensors']){
+  $(id).onchange=()=>{
+   if(id==='showPhysiology'&&$('showPhysiology').checked)$('showHeart').checked=true;
+   if(id==='showHeart'&&!$('showHeart').checked)$('showPhysiology').checked=false;
+   pulseNext=0;refreshOptics();
+  };
+ }
+ $('showMotion').addEventListener('change',refreshOptics);
+ const prompt=personalElement('p','Choose a signal in Display settings.','muted');prompt.id='signalPrompt';prompt.hidden=true;column.append(prompt);
+ window.addEventListener('resize',()=>{if(monitorData)drawHemoglobin();else if(opticalPSDMode&&opticalPSD)drawOpticalSpectrum()});
+}
+function opticalWaitMessage(){
+ if(state?.stale)return 'Waiting for the headset to reconnect…';
+ return state?.athena?.eeg_samples>=5*256
+  ? 'EEG is streaming, but no optical samples are arriving. Check the pod and restart the headset.'
+  : 'Waiting for optical samples…';
+}
+function refreshOptics(){
+ const view=$('opticsPanel');if(!view)return;
+ const demo=state?.source==='simulation',live=state?.source==='live'&&state?.status?.athena===true;
+ const available=demo||live;
+ if(opticsSource!==state?.source){
+  resetOptics();opticalWidth=0;opticsSource=state?.source;
+  delete sensorAnchors.optics;
+  $('opticsTrace').hidden=$('pulseTrace').hidden=true;
+  $('opticsStatus').textContent='';
+ }
+ const optics=demo?{channels:16,optical_live:true}:state?.athena;
+ const eeg=$('showEEG').checked,opt=available&&$('showOptics').checked;
+ const nav=$('headsetViews');
+ const mode=nav?.querySelector('[aria-pressed="true"]')?.dataset.view||'voltage';
+ const surface=mode==='surface'&&!!$('spectralSurface'),spectral=mode==='spectral';
+ const phys=!spectral&&live&&$('showPhysiology').checked;
+ const heart=phys&&$('showHeart').checked;
+ const raw=!spectral&&$('showRawSensors').checked;
+ const motion=$('showMotion').checked;
+ const motionPlot=$('motionTrace');
+ if(motionPlot.dataset.mode!==mode){
+  motionPlot.dataset.mode=mode;motionPlot._frequencyAxes=null;
+  if(motionPlot._verticalAxes)motionPlot._verticalAxes.length=0;
+ }
+ motionPlot.hidden=!motion;
+ $('rawSensorSetting').hidden=spectral;$('rawSensors').hidden=!raw;
+ $('physChoices').hidden=!phys;
+ // Cortical activation is a delayed time-domain estimate. Switch to its
+ // measured input for PSD, then restore it unless another stage was chosen.
+ $('nirsStep-activation').hidden=spectral;
+ if(spectral&&nirsStage==='activation'){restoreActivation=true;setNirsStage('cortical')}
+ if(!spectral&&restoreActivation){restoreActivation=false;setNirsStage('activation')}
+ const derived=nirsStage!=='density',activation=nirsStage==='activation';
+ if(surface&&!eeg){nav.querySelector('[data-view="voltage"]').click();return}
+ if(nav){
+  // Preserve a way back to time-only settings when the last spectrum is unchecked.
+  nav.hidden=!spectral&&!eeg&&!opt&&!motion;
+  const button=nav.querySelector('[data-view="voltage"]'),title='Time series';
+  if(button&&button.textContent!==title)button.textContent=title;
+  const three=nav.querySelector('[data-view="surface"]');if(three)three.hidden=!eeg;
+ }
+ $('signalPrompt').hidden=eeg||opt||heart||raw||motion;
+ $('opticsSetting').hidden=!available; $('physiologySetting').hidden=!live||spectral;
+ $('eegLabel').hidden=$('eegFilterSection').hidden=!eeg;
+ $('contactReadout').hidden=!eeg||!$('showContactCards').checked;
+ $('spectrumAdvanced').hidden=!spectral||!eeg;
+ $('spectrumSettings').hidden=!spectral;
+ $('liveSpectrum').hidden=!eeg||!spectral;
+ $('trace').hidden=$('traceScaleLabel').hidden=!eeg||spectral||surface;
+ $('traceEmpty').classList.toggle('spectral-hidden',!eeg||spectral||surface);
+ const legend=$('signalPanel').querySelector('.voltage-footer .artifact-key');if(legend)legend.hidden=!eeg||spectral||surface;
+ const panel=$('physiologyPanel');
+ panel.hidden=!heart;view.hidden=!opt;
+ $('heartMetric').hidden=!heart;
+ const status=$('opticsStatus'),trace=$('opticsTrace'),width=optics?.channels||0;
+ const visible=(raw&&available&&$('rawSensors').getClientRects().length)||(opt&&view.getClientRects().length)||(!panel.hidden&&panel.getClientRects().length);
+ const label=(demo?'Synthetic ':'')+(activation?'fNIRS':derived?(spectral?'fNIRS · (µM·cm)²/Hz':'fNIRS · µM·cm'):(spectral?'fNIRS · ΔOD²/Hz':'fNIRS · ΔOD'));
+ if($('opticsLabel').textContent!==label)$('opticsLabel').textContent=label;
+ if(visible&&width===opticalWidth&&width&&!optics?.optical_live&&opticalRows.length){
+  // Keep the visible history across short dropouts, with a break on recovery.
+  status.textContent=opticalWaitMessage();showPulse({status:status.textContent});return;
+ }
+ if(!visible||!optics?.optical_live||!width){
+  if(opticalRows.length||opticsFrame||opticalWidth)resetOptics();
+  opticalWidth=0;trace.hidden=true;$('pulseTrace').hidden=true;
+  if(visible){status.textContent=opticalWaitMessage();showPulse({status:status.textContent});}
+  return;
+ }
+ if(width!==opticalWidth){resetOptics();opticalWidth=width;trace.hidden=true;$('pulseTrace').hidden=true}
+ if(opticalPSDMode!==spectral){
+  opticalPSDMode=spectral;monitorNext=opticalPSDNext=0;monitorData=opticalPSD=null;trace.hidden=true;opticsRevision++;
+ }
+ for(const t of optics.recent_motion||[optics.optical_motion]){
+  if(Number.isFinite(t)&&t>(motionPeriods.at(-1)?.[1]-.6||0))extendFlag(motionPeriods,t-.2,t+.6);
+ }
+ if(!panel.hidden)refreshPhysiology();
+ if(opt&&derived)refreshHemoglobin();
+ else if(opt&&spectral)refreshOpticalSpectrum();
+ if(opt&&spectral&&!activation&&panel.hidden&&!raw)return;
+ if(opticsBusy||performance.now()<opticsNext)return;
+ opticsNext=performance.now()+75;opticsBusy=true;
+ const rev=opticsRevision;
+ api('optics/display',{source:state.source,after:opticalRows.at(-1)?.[0]}).then(rows=>{
+  if(rev!==opticsRevision||!optics?.optical_live||!rows.length||rows.some(r=>r.length!==width+1))return;
+  const prior=opticalRows.at(-1)?.[0];
+  for(const row of rows)if(!opticalRows.length||row[0]>opticalRows.at(-1)[0])opticalRows.push(row);
+  const end=opticalRows.at(-1)[0];
+  opticalRows=opticalRows.filter(r=>end-r[0]<=20.5);
+  if(!opticalEnd||Math.abs(end-opticalEnd)>.8){
+   delete sensorAnchors.optics;opticalEnd=end-.28;
+  }
+  motionPeriods=motionPeriods.filter(r=>r[1]>end-61);
+  if(heart)appendPulse(rows,prior);
+  if(!derived&&!spectral&&!view.hidden){trace.hidden=false;status.textContent='730 / 850 nm · 64 Hz'}
+  opticalPaths=[];
+  if(!opticsFrame&&(!panel.hidden||!spectral||activation))opticsFrame=requestAnimationFrame(animateOptics);
+ }).catch(()=>{if(rev===opticsRevision){status.textContent='Optical stream unavailable';showPulse({status:status.textContent})}}).finally(()=>{opticsBusy=false});
+}
+function animateOptics(t){
+ opticsFrame=0;
+ const pulse=!$('physiologyPanel').hidden,light=!$('opticsPanel').hidden&&(!opticalPSDMode||nirsStage==='activation');
+ if(!opticalRows.length||!(pulse||light)||document.hidden)return;
+ if(t>opticalLastDraw){
+  opticalEnd=sensorWindowEnd('optics',opticalRows.at(-1)[0],t,.28);
+  opticalLastDraw=t;
+  if(light){if(nirsStage==='density')drawOptics();else drawHemoglobin()}
+  if(pulse){if(!$('heartMetric').hidden)drawPulse()}
+ }
+ opticsFrame=requestAnimationFrame(animateOptics);
+}
+function extendFlag(spans,start,end){
+ const last=spans.at(-1);
+ if(last&&last[1]>=start)last[1]=Math.max(last[1],end);
+ else spans.push([start,end]);
+}
+function shadeBad(ctx,spans,toX,top,bottom){
+ ctx.fillStyle='rgba(205,44,65,.14)';
+ for(const [a,b] of spans)ctx.fillRect(toX(a),top,Math.max(1,toX(b)-toX(a)),bottom-top);
+}
+function showPulse(data){
+ const rate=$('pulseRate');
+ const value=data.pulse?data.pulse+' beats/min':data.status||'Waiting for pulse data…';
+ rate.classList.toggle('poor',!!data.bad);
+ rate.classList.toggle('pending',!data.pulse);
+ if(rate.textContent!==value)rate.textContent=value;
+}
+function refreshPhysiology(){
+ if(pulseBusy||performance.now()<pulseNext)return;
+ pulseBusy=true;pulseNext=performance.now()+500;
+ const rev=opticsRevision;
+ api('physiology/display',{preferred:pulseFilter?.channel}).then(data=>{
+  if(rev!==opticsRevision||$('physiologyPanel').hidden)return;
+  pulseData=data;showPulse(data);recordPulseQuality(data);
+ }).catch(()=>{if(rev===opticsRevision){pulseData={bad:true,status:'Pulse data unavailable'};showPulse(pulseData)}}).finally(()=>{pulseBusy=false});
+}
+function recordPulseQuality(data){
+  const last=data.time;
+  // Quality is time-local. Never repaint earlier history when a rate changes.
+  if(Number.isFinite(last)){
+   if(data.bad&&!data.moving)extendFlag(pulseFailures,last-.5,last+.1);
+  }
+}
+function pulseChannel(rows,width){
+ // Prefer the most recent qualified pulse source; never use the ambient slots.
+ if(pulseData.channel&&pulseData.channel<=width)return pulseData.channel;
+ const candidates=opticalLayout(width).filter(v=>v.light!=='Amb').flatMap(v=>[v.index,v.index+1]);
+ const valid=candidates.filter(i=>rows.at(-1)[i]>0&&rows.at(-1)[i]<1048575);
+ return valid.includes(pulseFilter?.channel)?pulseFilter.channel:(valid[0]||candidates[0]);
+}
+function appendPulse(rows,prior){
+ const ch=pulseChannel(rows,opticalWidth);
+ if(!ch)return;
+ const name=pulseData.bad&&pulseData.pulse?'Pulse waveform · low confidence':'Pulse waveform · PPG';
+ if($('pulseChannel').textContent!==name)$('pulseChannel').textContent=name;
+ // Display only. Remove the slow DC level and smooth above 5 Hz at native cadence.
+ // Rate estimation uses the separate, longer quality-checked optical window.
+ if(!pulseFilter||pulseFilter.channel!==ch){
+  // Never redraw previously observed samples from a newly selected detector.
+  pulseFilter={channel:ch,t:-Infinity};
+  if(!pulseSamples.length){rows=opticalRows;prior=undefined}
+ }
+ const f=pulseFilter;
+ for(const row of rows){
+  const t=row[0],v=row[ch];
+  if(t<=f.t||t<=prior)continue;
+  const good=v>0&&v<1048575,split=t-f.t>1.5/64||!f.valid;
+  if(split||!good){f.dc=v;f.ac=0;f.flatStart=t;}
+  if(v!==f.prev)f.flatStart=t;
+  const jump=!split&&Math.abs(v-f.prev)>.06*Math.max(1,f.dc);
+  f.dc+=.043*(v-f.dc);f.ac+=.39*(f.dc-v-f.ac);
+  f.prev=v;f.t=t;f.valid=good;
+  pulseSamples.push({t,y:good?f.ac:NaN,split,bad:!good||jump||t-f.flatStart>.5});
+ }
+ pulseSamples=pulseSamples.filter(r=>r.t>f.t-20.6);
+ pulseFailures=pulseFailures.filter(r=>r[1]>f.t-21);
+ $('pulseTrace').hidden=!pulseSamples.length;
+}
+function drawPulse(){
+ if(!pulseSamples.length)return;
+ const el=$('pulseTrace'),{ctx,w,h}=canvas(el.id),left=16,right=w-17,mid=(h-16)/2;
+ const toX=t=>right+(t-opticalEnd)*(right-left)/10;
+ const recent=pulseSamples.filter(s=>s.t>=opticalEnd-10.25);
+ const peak=Math.max(1,...recent.map(s=>Number.isFinite(s.y)?Math.abs(s.y):0));
+ const limit=chartAxis(el,'PPG',-peak,peak,{l:left,t:4,b:h-20},drawPulse,'symmetric')[1];
+ for(let sec=0;sec<=10;sec+=2){
+  const x=toX(opticalEnd-sec);line(ctx,[[x,5],[x,h-20]],'#e0e6ee');
+  text(ctx,sec?'−'+sec+' s':'Now',x-13,h-4,'#63738a',11);
+ }
+ ctx.save();ctx.beginPath();ctx.rect(left,3,right-left,h-23);ctx.clip();
+ const flags=[],pts=[];
+ let previous;
+ for(const s of recent){
+  const x=toX(s.t);
+  if(s.split&&previous){extendFlag(flags,previous.t,s.t);pts.push([NaN,NaN])}
+  if(s.bad)extendFlag(flags,s.t-.02,s.t+.02);
+  pts.push([x,mid-s.y*(mid-6)/limit]);previous=s;
+ }
+ const spans=[...flags,...motionPeriods,...pulseFailures];
+ shadeBad(ctx,spans,toX,3,h-20);
+ line(ctx,pts,'#138074',1.6);
+ if(spans.length){
+  ctx.beginPath();
+  for(const [a,b] of spans)ctx.rect(toX(a),3,toX(b)-toX(a),h-23);
+  ctx.clip();ctx.clearRect(left,3,right-left,h-23);ctx.fillStyle='rgba(205,44,65,.12)';ctx.fillRect(left,3,right-left,h-23);line(ctx,pts,'#c63748',1.7,.5);
+ }
+ ctx.restore();
+}
+function refreshHemoglobin(){
+ if(monitorBusy||performance.now()<monitorNext)return;
+ const limit=opticalPSDMode&&nirsStage!=='activation'?32:null;
+ monitorBusy=true;monitorNext=performance.now()+(limit?750:125);
+ const rev=opticsRevision;
+ api('optics/monitor',{source:state.source,stage:nirsStage,limit,spectrum_seconds:spectrumSeconds()}).then(data=>{
+  if(rev!==opticsRevision||$('opticsPanel').hidden)return;
+  monitorData=data;$('opticsTrace').hidden=!data;
+  if(!data)return;
+  const description=nirsStage==='activation'?'6 s delay':
+   'HbO + HbR = HbT · '+(limit?'drag Hz to zoom':'change from 20 s baseline');
+  const status=[description,opticalWarning(data)].filter(Boolean).join(' · ');
+  if($('opticsStatus').textContent!==status)$('opticsStatus').textContent=status;
+  drawHemoglobin();
+ }).catch(()=>{
+  if(rev===opticsRevision){monitorData=null;$('opticsTrace').hidden=true;$('opticsStatus').textContent='Optical analysis unavailable'}
+ }).finally(()=>{monitorBusy=false});
+}
+function opticalWarning(data){
+ const reasons=[];
+ const end=(opticalEnd||data.end)-.35-(nirsStage==='activation'?6:0);
+ const visible=t=>!Number.isFinite(end)||(t>=end-8.125&&t<=end+.125);
+ if(data.sides.some(side=>side.corrected===true||Array.isArray(side.corrected)&&side.corrected.some(visible)))reasons.push('Amber · corrected');
+ if(data.sides.some(side=>side.poor||side.samples?.some(r=>visible(r[0])&&(!r[1]||r[2]===null))))reasons.push('Red · unusable signal');
+ return reasons.join(' · ');
+}
+// Shape-preserving interpolation for display only. Break at rejected samples and packet gaps.
+function opticalCurve(rows,col,x,y){
+ const pts=[];
+ const slope=(a,b)=>a*b>0?2*a*b/(a+b):0;
+ const connected=(a,b)=>a&&b&&Number.isFinite(a[col])&&Number.isFinite(b[col])&&b[0]>a[0]&&b[0]-a[0]<.38;
+ for(let i=0;i<rows.length;i++){
+  const a=rows[i],b=rows[i+1];
+  if(!Number.isFinite(a[col])){pts.push([NaN,NaN]);continue}
+  pts.push([x(a[0]),y(a[col])]);
+  if(!b)continue;
+  if(!connected(a,b)){if(Number.isFinite(b[col]))pts.push([NaN,NaN]);continue}
+  const d=b[col]-a[col],p=rows[i-1],n=rows[i+2];
+  const left=connected(p,a)?slope(a[col]-p[col],d):d;
+  const right=connected(b,n)?slope(d,n[col]-b[col]):d;
+  for(let j=1;j<8;j++){
+   const t=j/8,u=1-t;
+   pts.push([x(a[0]+t*(b[0]-a[0])),y(a[col]+t*t*(3-2*t)*d+t*u*(u*left-t*right))]);
+  }
+ }
+ return pts;
+}
+// Keep eight seconds of estimates. The last six seconds
+// have no causal estimate yet, even when the optical signal is clean.
+function activationDelay(ctx,left,right,top,bottom,h,flags=[]){
+ const pxPerSecond=(right-left)/14,cutoff=right-6*pxPerSecond;
+ const start=cutoff-.5*pxPerSecond,finish=cutoff+.5*pxPerSecond;
+ // Paint a single field over the trace. A flagged interval at the edge
+ // blends directly into purple. Never erase pixels at the clipping edge.
+ const clear='rgba(107,78,181,0)',red='rgba(205,44,65,.14)',purple='rgba(107,78,181,.10)';
+ ctx.save();
+ const field=ctx.createLinearGradient(left,0,right,0);
+ const add=(x,color)=>field.addColorStop(Math.max(0,Math.min(1,(x-left)/(right-left))),color);
+ let from=start,ink=clear;
+ for(const [a,b] of flags){
+  if(b<=left||a>=cutoff)continue;
+  add(a,clear);add(a,red);
+  if(b>=cutoff){
+   from=Math.max(start,a);ink=red;break;
+  }
+  add(b,red);add(b,clear);from=Math.max(from,b);
+ }
+ add(from,ink);add(finish,purple);
+ // Canvas strokes straddle their coordinates. Cover both outer edges.
+ const halfStroke=.5;
+ ctx.fillStyle=field;ctx.fillRect(left,top-halfStroke,right-left,bottom-top+2*halfStroke);
+ ctx.textAlign='center';
+ text(ctx,'−6 s',cutoff,h-4,'#614997',10);
+ text(ctx,'0 s',right,h-4,'#614997',10);
+ ctx.restore();
+ return cutoff;
+}
+// A soft pen only on the newest half-second. Nested strokes approximate
+// a Gaussian edge in WebKit without blurring the grid or inventing samples.
+function activationTrace(ctx,points,cutoff,pxPerSecond,alpha){
+ const start=cutoff-.5*pxPerSecond;
+ const pen=(a,b)=>{
+  const gradient=ctx.createLinearGradient(start,0,cutoff+.25*pxPerSecond,0);
+  gradient.addColorStop(0,'rgba(113,69,180,'+a+')');
+  gradient.addColorStop(2/3,'rgba(113,69,180,'+b+')');
+  gradient.addColorStop(1,'rgba(113,69,180,0)');
+  return gradient;
+ };
+ const i=points.findIndex(p=>p[0]>=start);
+ if(i<0){line(ctx,points,'#7145b4',1.7,alpha);return}
+ const tail=points.slice(Math.max(0,i-1));
+ ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+ for(const [width,opacity] of [[8,.045],[6,.09],[4,.16],[2.6,.21]]){
+  line(ctx,tail,pen(0,opacity),width,alpha);
+ }
+ line(ctx,points,pen(1,.28),1.7,alpha);
+ ctx.restore();
+}
+function drawHemoglobin(){
+ if(!monitorData||nirsStage==='density'||$('opticsPanel').hidden)return;
+ const model=nirsStage==='activation',colors=model?['#7145b4']:['#821537','#3278bf','#148266'];
+ const names=model?['Relative estimate']:['HbO','HbR','HbT'];
+ for(const [index,id] of ['opticsLeft','opticsRight'].entries()){
+  const data=monitorData.sides[index],el=$(id);el.dataset.logicalHeight='172';
+  const {ctx,w,h}=canvas(id),left=44,right=w-21,top=30,bottom=h-21;
+  if(el._verticalAxes)el._verticalAxes.length=0;
+  el._frequencyAxis=opticalPSDMode&&!model?{left,right,bottom}:null;
+  text(ctx,index?'Right':'Left',1,15,'#304560',12);
+  names.forEach((s,i)=>text(ctx,s,left+6+46*i,15,colors[i],11));
+  const cutoff=model?right-(right-left)*6/14:right;
+  const drawDelay=flags=>{if(model)activationDelay(ctx,left,right,top,bottom,h,flags)};
+  if(data.message){drawDelay();text(ctx,data.message,4,90,'#66768a',12);continue}
+  // Crop the display and scale together. Preserve the full physiological
+  // baseline and model history in the optical monitor.
+  const end=(opticalEnd||monitorData.end)-.35,delay=model?6:0;
+  const spectral=!!data.power,rows=(data.samples||[]).filter(r=>r[0]>=end-delay-8.25&&r[0]<=end-delay+(model ? .5 : .25)),limit=opticalRangeHz;
+  const bins=spectral?data.power.values.map(v=>v.slice(0,1+Math.round(limit/data.power.hz))):null;
+  const values=(spectral?bins.flat():rows.flatMap(r=>r.slice(2))).filter(Number.isFinite);
+  if(!values.length){
+   if(rows.length){ctx.fillStyle='rgba(205,44,65,.14)';ctx.fillRect(left,top,cutoff-left,bottom-top)}
+   drawDelay();text(ctx,'Check optical contact',left,80,'#b82937',12);continue
+  }
+  const peak=Math.max(.000001,...values.map(Math.abs))*1.12;
+  const [lo,hi]=chartAxis(el,nirsStage+(spectral?' PSD':''),spectral?0:-peak,peak,{l:left,t:top,b:bottom},drawHemoglobin,spectral?'positive':'symmetric');
+  const y=v=>Number.isFinite(v)?bottom-(v-lo)*(bottom-top)/(hi-lo):NaN;
+  // Leave enough buffered time for the next measured 250 ms block.
+  const x=t=>right+(t-end)*(right-left)/(8+delay);
+  for(let i=0;i<=(model?3:4);i++){
+   const xx=left+(cutoff-left)*i/4;
+   line(ctx,[[xx,top],[xx,bottom]],'#e1e8ee');
+   const sec=2*(4-i)+delay;
+   if(!spectral)text(ctx,sec?'−'+sec+' s':'Now',xx-14,h-4,'#687f93',10);
+  }
+  if(spectral)opticalTicks(ctx,left,right,h,limit);
+  for(const v of spectral?[0,hi]:[lo,0,hi]){
+   line(ctx,[[left,y(v)],[cutoff,y(v)]],v===0?'#b2c1ce':'#e2e8ed');
+   text(ctx,String(Number(v.toPrecision(3))),1,y(v)+3,'#65798b',10);
+  }
+  // A buffered quarter-second of actual estimates can extend under the tint.
+  // The gradient fades the stroke without a hard cut at the −6 s grid position.
+  ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
+  if(spectral&&data.poor){ctx.fillStyle='rgba(205,44,65,.12)';ctx.fillRect(left,top,right-left,bottom-top)}
+  const bad=[],amber=[];
+  if(spectral&&data.corrected===true){
+   ctx.fillStyle='rgba(227,151,20,.12)';ctx.fillRect(left,top,right-left,bottom-top);
+  }
+  if(Array.isArray(data.corrected)){
+   for(const t of data.corrected)extendFlag(amber,t-.125,t+.125);
+   ctx.fillStyle='rgba(227,151,20,.18)';
+   for(const [a,b] of amber)if(x(b)>left&&x(a)<cutoff)
+    ctx.fillRect(x(a),top,Math.min(cutoff,x(b))-x(a),bottom-top);
+  }
+  for(const [t,quiet,v] of rows)if(!quiet||v===null)extendFlag(bad,t-.125,t+.125);
+  if(!model)shadeBad(ctx,bad,x,top,bottom);
+  colors.forEach((color,i)=>{
+   const points=spectral?bins[i].map((v,j)=>[left+(right-left)*j*data.power.hz/limit,y(v)]):opticalCurve(rows,i+2,x,y);
+   if(model)activationTrace(ctx,points,cutoff,(right-left)/14,data.poor ? .5 : 1);
+   else line(ctx,points,color,i===2?1.2:1.7,data.poor ? .5 : 1);
+  });
+  ctx.restore();if(model)drawDelay(bad.map(([a,b])=>[x(a),x(b)]));
+ }
+}
+function shownOptics(){
+ const layout=opticalLayout(opticalWidth);
+ return layout.filter(r=>(opticalWidth===4||r.site==='O')&&['730','850'].includes(r.light));
+}
+function refreshOpticalSpectrum(){
+ if(opticalPSDBusy||performance.now()<opticalPSDNext)return;
+ opticalPSDBusy=true;opticalPSDNext=performance.now()+750;
+ const rev=opticsRevision,limit=32;
+ api('optics/spectrum',{source:state.source,limit,spectrum_seconds:spectrumSeconds()}).then(data=>{
+  if(rev!==opticsRevision||!opticalPSDMode||$('opticsPanel').hidden)return;
+  opticalPSD=data?.power?.length===opticalWidth?data:null;
+  if(opticalPSD)motionPeriods=motionPeriods.filter(r=>r[1]>data.end-61);
+  $('opticsTrace').hidden=!opticalPSD;
+  $('opticsStatus').textContent=opticalPSD?spectrumSeconds()+' s · drag Hz to zoom'+(data.gap?' · signal gaps':''):'Waiting for continuous light data…';
+  if(opticalPSD)drawOpticalSpectrum();
+ }).catch(()=>{if(rev===opticsRevision){opticalPSD=null;$('opticsTrace').hidden=true;$('opticsStatus').textContent='Optical spectrum unavailable'}}).finally(()=>{opticalPSDBusy=false});
+}
+// The sensor is sampled at 64 Hz. Fetch through Nyquist once per PSD
+// refresh, then crop locally so dragging never starts another analysis.
+let opticalRangeHz=3;
+function setOpticalRange(hz){
+ const value=Math.max(.25,Math.min(32,Math.round(hz*4)/4));
+ if(value===opticalRangeHz)return;
+ opticalRangeHz=value;
+ if(nirsStage==='density')drawOpticalSpectrum();else drawHemoglobin();
+}
+function opticalTicks(ctx,left,right,h,limit){
+ ctx.save();
+ for(let i=0;i<=4;i++){
+  if(i%2&&(right-left<215||limit<1))continue;
+  ctx.textAlign=i===4?'right':i?'center':'left';
+  text(ctx,String(limit*i/4)+(i===4?' Hz':''),left+(right-left)*i/4,h-5,'#63738a',10);
+ }
+ ctx.restore();
+}
+function bindOpticalFrequency(el){
+ bindFrequencyDrag(el,()=>opticalRangeHz,setOpticalRange,3);
+}
+function bindFrequencyDrag(el,read,update,initial){
+ let drag=null;
+ const enabled=()=>el.id==='motionTrace'?el.dataset.mode==='spectral':opticalPSDMode;
+ const hit=e=>{
+  if(!enabled())return false;
+  const r=el.getBoundingClientRect(),x=(e.clientX-r.left)*el.clientWidth/r.width,y=(e.clientY-r.top)*Number(el.dataset.logicalHeight)/r.height;
+  return (el._frequencyAxes||[el._frequencyAxis]).some(a=>a&&x>=a.left&&x<=a.right+12&&y>=a.bottom-3&&y<=a.bottom+23);
+ };
+ el.addEventListener('pointerdown',e=>{
+  if(e.button!==0||!hit(e))return;
+  drag={id:e.pointerId,x:e.clientX,hz:read()};
+  el.setPointerCapture(e.pointerId);el.style.cursor='var(--axis-x-grabbing)';e.preventDefault();
+ });
+ el.addEventListener('pointermove',e=>{
+  if(!drag){el.style.cursor=hit(e)?'var(--axis-x-grab)':'';return}
+  if(e.pointerId!==drag.id||!enabled())return;
+  const hz=drag.hz*Math.exp((drag.x-e.clientX)/110);
+  update(hz);
+ });
+ const end=e=>{
+  if(drag?.id!==e.pointerId)return;
+  drag=null;el.style.cursor=hit(e)?'var(--axis-x-grab)':'';
+ };
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(type,end);
+ el.addEventListener('dblclick',e=>{if(hit(e)){e.preventDefault();update(initial)}});
+}
+function drawOpticalSpectrum(){
+ if(!opticalPSD||!opticalPSDMode||nirsStage!=='density'||$('opticsPanel').hidden)return;
+ const {power,hz,segments,count,end,gap}=opticalPSD;
+ const layout=shownOptics(),limit=opticalRangeHz,height=72;
+ for(const [side,id] of ['opticsLeft','opticsRight'].entries()){
+  const el=$(id);el.dataset.logicalHeight=String(height*layout.length+20);
+  const {ctx,w,h}=canvas(id),left=67,right=w-18;
+  el._frequencyAxis={left,right,bottom:h-23};
+  if(el._verticalAxes)el._verticalAxes.length=0;
+  layout.forEach(({site,light,index},i)=>{
+   const k=index+side-1,values=power[k]?.slice(0,1+Math.round(limit/hz)),top=i*height+3,bottom=(i+1)*height-5;
+   const bad=gap||count[k]<segments;
+   const label=(side?'R ':'L ')+light;
+   const col=bad?'#c33749':opticalColor(light);
+   if(bad){ctx.fillStyle='rgba(205,44,65,.10)';ctx.fillRect(left,top,right-left,bottom-top)}
+   text(ctx,label,2,top+21,col,11);
+   for(let j=0;j<=4;j++){
+    const x=left+(right-left)*j/4;line(ctx,[[x,top],[x,bottom]],'#dee5ec');
+   }
+   line(ctx,[[left,bottom],[right,bottom]],'#cbd7e3');
+   if(!values){text(ctx,'Check signal',left+5,top+21,col);return}
+   // Scale in milli-OD internally for the shared drag handler. Labels remain in OD²/Hz.
+   const max=chartAxis(el,'PSD '+label,0,Math.max(1e-16,...values)*1.1e6,{l:left,t:top,b:bottom},drawOpticalSpectrum,'positive',i)[1]/1e6;
+   text(ctx,max.toExponential(1),2,top+36,'#697e92',10);
+   ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
+   line(ctx,values.map((v,j)=>[left+(right-left)*j*hz/limit,bottom-v*(bottom-top)/max]),col,1.5);ctx.restore();
+  });
+  opticalTicks(ctx,left,right,h,limit);
+ }
+}
+function opticalColor(light){return ({'730':'#7050a2','850':'#0f8078',Red:'#b35338',Amb:'#62748a'})[light]}
+function opticalPath(rows,channel){
+ const levels=rows.map(r=>r[channel]).filter(v=>v>0&&v<1048575).sort((a,b)=>a-b);
+ if(!levels.length)return {};
+ const ref=levels[Math.floor(levels.length/2)];
+ const amplitude=v=>-Math.log10(v/ref);
+ const auto=Math.max(.0001,1.15*Math.max(amplitude(levels[Math.floor(.01*levels.length)]),-amplitude(levels[Math.floor(.99*levels.length)])));
+ const path=new Path2D(),origin=rows[0][0],flags=[];let prior=-Infinity,flat=origin,previous,flatValue;
+ for(const row of rows){
+  const v=row[channel],x=row[0]-origin;
+  if(Number.isFinite(previous)&&row[0]-previous>1.5/64)extendFlag(flags,previous,row[0]);
+  previous=row[0];
+  if(!(v>0&&v<1048575)){extendFlag(flags,row[0]-.02,row[0]+.02);prior=-Infinity;continue}
+  if(v!==flatValue){flat=row[0];flatValue=v}
+  if(row[0]-flat>.5)extendFlag(flags,flat,row[0]);
+  if(x-prior>1.5/64)path.moveTo(x,amplitude(v));else path.lineTo(x,amplitude(v));
+  prior=x;
+ }
+ return {origin,path,auto,flags};
+}
+function drawOptics(){
+ if(!opticalRows.length||opticalPSDMode)return;
+ const layout=shownOptics(),rowHeight=78;
+ for(const [side,id] of ['opticsLeft','opticsRight'].entries()){
+  const el=$(id);el.dataset.logicalHeight=String(layout.length*rowHeight+22);
+  const {ctx,w,h}=canvas(id),left=63,right=w-17;
+  if(el._verticalAxes)el._verticalAxes.length=0;
+  layout.forEach(({site,light,index},i)=>{
+   const channel=index+side,top=i*rowHeight+3,bottom=(i+1)*rowHeight-3,mid=(top+bottom)/2;
+   const col=opticalColor(light);
+   const label=(side?'R ':'L ')+light;
+   text(ctx,label,2,mid-3,col,11);line(ctx,[[left,mid],[right,mid]],'#d8dfea');
+   const {origin,path,auto,flags}=opticalPaths[channel]??=opticalPath(opticalRows,channel);
+   if(!path){ctx.fillStyle='rgba(205,44,65,.12)';ctx.fillRect(left,top,right-left,bottom-top);text(ctx,'No light signal',left+5,mid-4,'#c33749');return}
+   const max=chartAxis(el,label,-auto,auto,{l:left,t:top,b:bottom},drawOptics,'symmetric',i)[1];
+   text(ctx,'±'+Number(max.toPrecision(3)),2,mid+10,'#66768a',10);
+   ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
+   // Transform coordinates, not the pen width, and never join missing samples.
+   const sx=(right-left)/8,sy=-(bottom-top)/(2*max);
+   shadeBad(ctx,[...flags,...motionPeriods],t=>right+(t-opticalEnd)*sx,top,bottom);
+   const projected=new Path2D();
+   projected.addPath(path,{a:sx,d:sy,e:right-(opticalEnd-origin)*sx,f:mid});
+   ctx.strokeStyle=col;ctx.lineWidth=1.25;ctx.stroke(projected);ctx.restore();
+  });
+  for(let s=0;s<=8;s+=w<350?4:2)text(ctx,s?'−'+s+' s':'Now',right-(right-left)*s/8-13,h-6,'#63738a',10);
+ }
+}
+// Show the unfiltered values available to the live monitor. Keep the user's
+// normal graph choices and filters intact when this inspector closes.
+// Shape-preserving cubic segments pass through every reading, without
+// rounding off extrema or connecting two packets across a missing sample.
+function sensorPath(points,origin,gap){
+ const path=new Path2D();
+ const tangent=(a,b)=>a*b>0?2*a*b/(a+b):0;
+ let prev=null,priorSlope=0;
+ for(let i=0;i<points.length;i++){
+  const row=points[i],next=points[i+1],x=row[0]-origin,v=row[1];
+  if(!Number.isFinite(v)||!Number.isFinite(x)){prev=null;continue}
+  const dt=prev?row[0]-prev[0]:0;
+  if(dt<=0||dt>gap){path.moveTo(x,v);prev=row;priorSlope=null;continue}
+  const slope=(v-prev[1])/dt;
+  const nextDt=next?next[0]-row[0]:0;
+  const start=priorSlope===null?slope:tangent(priorSlope,slope);
+  const end=nextDt>0&&nextDt<=gap&&Number.isFinite(next[1])?tangent(slope,(next[1]-v)/nextDt):slope;
+  path.bezierCurveTo(x-2*dt/3,prev[1]+start*dt/3,x-dt/3,v-end*dt/3,x,v);
+  priorSlope=slope;prev=row;
+ }
+ return path;
+}
+const projectedPaths=new WeakMap();
+function strokeSensor(ctx,path,origin,end,left,right,top,bottom,lo,hi,color,width,alpha=1){
+ const sx=(right-left)/8,sy=-(bottom-top)/(hi-lo);
+ let cached=projectedPaths.get(path);
+ if(!cached||cached.sx!==sx||cached.sy!==sy){
+  const projected=new Path2D();
+  projected.addPath(path,{a:sx,d:sy});
+  cached={projected,sx,sy};projectedPaths.set(path,cached);
+ }
+ ctx.save();ctx.translate(right+(origin-end)*sx,bottom-sy*lo);
+ ctx.strokeStyle=color;ctx.lineWidth=width;ctx.globalAlpha=alpha;ctx.stroke(cached.projected);ctx.restore();
+}
+const sensorAnchors={};
+function sensorWindowEnd(key,latest,tick=performance.now(),buffer=.15){
+ // Use the sample clock, immune to WebKit wall-clock drift after sleep.
+ if(!Number.isFinite(latest)){delete sensorAnchors[key];return 0}
+ let anchor=sensorAnchors[key];
+ if(!anchor||Math.abs(latest-anchor.latest)>.5||tick-anchor.tick>500)anchor=sensorAnchors[key]={latest,tick,position:latest-buffer};
+ const predicted=anchor.position+Math.max(0,tick-anchor.tick)/1000;
+ if(anchor.latest!==latest){
+  // Absorb polling jitter without rewinding the traces at each new packet.
+  anchor.position=Math.max(anchor.position,predicted+Math.min(.02,.1*(latest-buffer-predicted)));
+  anchor.latest=latest;
+ }else anchor.position=predicted;
+ anchor.tick=tick;
+ return key==='optics'?Math.min(latest,anchor.position):anchor.position;
+}
+
+function rawChart(id,source,count,channels,latest,gap){
+ const el=$(id),step=54;
+ el.dataset.logicalHeight=String(step*count+20);
+ const {ctx,w}=canvas(id),left=85,right=w-18;
+ // Reuse native paths between packets. Only the transform scrolls each frame.
+ let cache=el._sensorCache;
+ if(!cache||cache.latest!==latest||cache.source!==source||cache.rows.length!==count){
+  const rows=channels().map(({label,points,color})=>{
+   const values=points.map(r=>r[1]).filter(Number.isFinite);
+   if(!values.length)return {label,color};
+   const min=Math.min(...values),max=Math.max(...values);
+   return {label,color,center:(min+max)/2,half:Math.max(.0001,(max-min)*.54),
+    path:sensorPath(points,latest,gap)};
+  });
+  cache=el._sensorCache={latest,source,rows};
+ }
+ const end=Math.min(latest,sensorWindowEnd(id,latest));
+ const toX=t=>right+(right-left)*(t-end)/8;
+ if(el._verticalAxes)el._verticalAxes.length=0;
+ cache.rows.forEach(({label,color,center,half,path},i)=>{
+  const top=i*step+4,bottom=top+step-8;
+  text(ctx,label,1,(top+bottom)/2+4,color,11);
+  for(let n=0;n<=8;n+=2)line(ctx,[[toX(end-n),top],[toX(end-n),bottom]],'#dde5ef');
+  if(!path){text(ctx,'Waiting for signal',left+8,top+24,'#778599');return}
+  const [lo,hi]=chartAxis(el,label,center-half,center+half,{l:left,t:top,b:bottom},drawRawSensors,'ends',i);
+  ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
+  strokeSensor(ctx,path,latest,end,left,right,top,bottom,lo,hi,color,1.1);ctx.restore();
+ });
+ for(let n=0;n<=8;n+=2)text(ctx,n?'−'+n+' s':'Now',toX(end-n)-11,step*count+16,'#64768a',10);
+}
+function drawRawSensors(){
+ const panel=$('rawSensors');
+ if(!panel||panel.hidden||!panel.getClientRects().length)return;
+
+ const trace=state?.display_trace,available=state?.source==='simulation'||(state?.source==='live'&&state?.status?.athena);
+ const colors=['#198574','#bd7741','#587bb2','#7145b4'];
+ const times=trace?.times||[],values=trace?.values||[];
+ rawChart('rawEEG',state.stale?null:times,boot.channels.length,()=>boot.channels.map((name,i)=>({
+  label:name+' µV',color:colors[i%4],
+  points:state.stale?[]:times.map((t,j)=>[t,values[j]?.[i]])
+ })),times.at(-1)||0,1.75/256);
+ const motion=state.motion_trace||{};
+ const last=Math.max(motion.gyro?.at(-1)?.[0]||0,motion.acc?.at(-1)?.[0]||0);
+ $('rawMotion').hidden=!last;
+ if(last)rawChart('rawMotion',state.stale?null:motion,6,()=>['gyro','acc'].flatMap((key,i)=>{
+  const rows=(motion[key]||[]).filter(r=>r[0]>=last-8.2).sort((a,b)=>a[0]-b[0]);
+  return ['X','Y','Z'].map((name,axis)=>({
+   label:(i?'Acc ':'Gyro ')+name+(i?' g':' °/s'),color:motionColors[axis],
+   points:state.stale?[]:rows.map(([t,v])=>[t,v[axis]])
+  }));
+ }),last,1.6/52);
+ $('rawOptics').hidden=$('rawOpticsKey').hidden=!available;
+ if(!available)return;
+ const key=opticalRows.length?(state.source==='simulation'?'Synthetic optical counts':'Optical counts')+' · L/R left/right · I/O inner/outer · Red 660 nm · Amb ambient light':'Waiting for optical samples…';
+ if($('rawOpticsKey').textContent!==key)$('rawOpticsKey').textContent=key;
+ $('rawOptics').hidden=!opticalRows.length;
+ if(!opticalRows.length)return;
+ const layout=opticalLayout(opticalWidth),end=opticalRows.at(-1)[0];
+ for(const [side,id] of ['rawLeft','rawRight'].entries()){
+  rawChart(id,opticalRows,layout.length,()=>layout.map(({site,light,index})=>({
+   label:(side?'R':'L')+site+' '+light,color:opticalColor(light),
+   points:opticalRows.slice(-528).map(row=>[row[0],row[index+side]])
+  })),end,1.5/64);
+ }
+}
+let motionRangeHz=26;
+const motionColors=['#198574','#b36b23','#437aa5'];
+function motionAxes(i){
+ const names=i?['Forward / back','Side to side','Vertical']:['Tilt','Nod','Turn'];
+ const mapped=state?.status?.model==='Muse 2'||state?.status?.athena;
+ return names.map((name,k)=>'XYZ'[k]+(mapped?' · '+name:''));
+}
+function motionLegend(ctx,i,w,y){
+ const labels=motionAxes(i);
+ if(!labels.length)return;
+ ctx.save();ctx.textAlign='right';
+ let x=w-14;
+ for(let k=2;k>=0;k--){
+  const label=w<465?labels[k][0]:labels[k];
+  text(ctx,label,x,y,motionColors[k],11);
+  x-=(ctx.measureText(label)?.width||15)+16;
+ }
+ ctx.restore();
+}
+function setMotionRange(hz){
+ const next=Math.min(26,Math.max(2,Math.round(hz*2)/2));
+ if(next!==motionRangeHz){motionRangeHz=next;drawMotionTraces()}
+}
+function drawMotionSpectrum(el,ctx,w,h,colors){
+ const limit=motionRangeHz,left=62,right=w-18;
+ el._frequencyAxes=[];
+ if(el._verticalAxes)el._verticalAxes.length=0;
+ const seconds=spectrumSeconds();
+ const description='X, Y, Z rotation and acceleration power · '+seconds+' s · drag a frequency axis to zoom, double-click to reset';
+ if(el.title!==description){el.title=description;el.setAttribute('aria-label',description)}
+ for(const [i,key,label,unit] of [[0,'gyro','Rotation rate','(°/s)²/Hz'],[1,'acc','Acceleration','g²/Hz']]){
+  const top=i*h/2+23,bottom=(i+1)*h/2-23;
+  text(ctx,label+' · '+unit,2,top-9,'#405970',11);
+  motionLegend(ctx,i,w,top-9);
+  el._frequencyAxes.push({left,right,bottom});
+  const entry=!state.stale&&state.motion_spectra?.[key];
+  if(entry&&entry.seconds!==seconds){text(ctx,'Updating…',left,top+34);continue}
+  if(!entry){text(ctx,'Waiting for 2 s of continuous motion data',left,top+34);continue}
+  const bins=1+Math.round(limit/entry.hz);
+  const curves=entry.power.map(values=>values.slice(0,bins));
+  const factor=i?1e6:1;
+  const peak=Math.max(1e-6,...curves.flat().map(v=>v*factor))*1.1;
+  const max=chartAxis(el,key+' axes'+' PSD',0,peak,{l:left,t:top,b:bottom},drawMotionTraces,'positive',i)[1]/factor;
+  for(let step=0;step<=4;step++){
+   const x=left+(right-left)*step/4;
+   line(ctx,[[x,top],[x,bottom]],'#e1e8ee');
+  }
+  opticalTicks(ctx,left,right,bottom+21,limit);
+  for(const v of [0,max/2,max]){
+   const y=bottom-v*(bottom-top)/max;
+   line(ctx,[[left,y],[right,y]],'#e1e8ee');
+   text(ctx,v>0&&v<.001?v.toExponential(1):String(Number(v.toPrecision(3))),1,y+3,'#65798b',10);
+  }
+  ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
+  curves.forEach((values,k)=>line(ctx,values.map((v,j)=>[left+(right-left)*j*entry.hz/limit,bottom-v*(bottom-top)/max]),colors[k],1.5));
+  ctx.restore();
+ }
+}
+function drawMotionTraces(){
+ const el=$('motionTrace');
+ if($('rawSensors')&&!$('rawSensors').hidden)drawRawSensors();
+ if(!el||el.hidden||!el.getClientRects().length)return;
+ const {ctx,w,h}=canvas('motionTrace'),series=state?.motion_trace||{},labels=[];
+ const colors=motionColors;
+ if(el.dataset.mode==='spectral'){drawMotionSpectrum(el,ctx,w,h,colors);return}
+ for(const [i,key,label,unit] of [[0,'gyro','Rotation rate','°/s'],[1,'acc','Acceleration','g']]){
+  const input=series[key]||[],latest=input.at(-1)?.[0],end=motionWindowEnd(key,latest);
+  const top=i*h/2+22,bottom=(i+1)*h/2-24,mid=(top+bottom)/2;
+  // The Athena and legacy packet decoders use opposite gyro signs.
+  // Normalize the time plot only. Keep the raw inspector and recordings intact.
+  const reverse=!i&&state.status?.athena;
+  const scope=key+' axes'+(reverse?' Athena':'');
+  let cache=el['_'+key];
+  if(!cache||cache.input!==input||cache.scope!==scope){
+   const samples=reverse?input.map(([t,v])=>[t,v.map(n=>-n)]):input;
+   const rows=motionWindow(smoothMotionRows(scope,samples),latest);
+   const peak=Math.max(0,...rows.flatMap(r=>r[1].map(Math.abs)));
+   const paths=Array.from({length:3},(_,k)=>sensorPath(rows.map(([t,v])=>[t,v[k]]),latest,1.6/52));
+   const span=latest-rows[0]?.[0];
+   const cadence=span>2?' · '+((rows.length-1)/span).toFixed(1)+' samples/s':'';
+   cache=el['_'+key]={input,scope,paths,peak,cadence};
+  }
+  const target=Math.max(i?1.2:10,cache.peak*1.04);
+  const auto=Math.max(target,smoothMotionScale(scope,target));
+  const [min,max]=chartAxis(el,scope,-auto,auto,{l:42,t:top,b:bottom},drawMotionTraces,'symmetric',i);
+  const title=label+' · ±'+Number(max.toPrecision(3))+' '+unit;
+  text(ctx,title,2,i*h/2+12);
+  motionLegend(ctx,i,w,i*h/2+12);
+  for(let t=0;t<=8;t++){const x=42+t*(w-55)/8;line(ctx,[[x,top],[x,bottom]],'#e5e9ef');text(ctx,(t-8)+'s',x-5,bottom+15)}
+  for(const v of [min,0,max]){
+   const y=bottom-(v-min)*(bottom-top)/(max-min);
+   line(ctx,[[42,y],[w-13,y]],v===0?'#b9c8d3':'#e5e9ef');
+   text(ctx,String(Number(v.toPrecision(3))),2,y+3);
+  }
+  if(!input.length||state.stale||end-latest>1){text(ctx,'Waiting for motion sensor data',48,mid);continue}
+  labels.push(label+' · '+motionAxes(i).join(', ')+cache.cadence);
+  ctx.save();ctx.beginPath();ctx.rect(42,top,w-55,bottom-top);ctx.clip();
+  cache.paths.forEach((path,k)=>strokeSensor(ctx,path,latest,end,42,w-13,top,bottom,min,max,colors[k],1.6));
+  ctx.restore();
+ }
+ const description=labels.join(' · ')||'Waiting for motion sensor data';
+ if(el.getAttribute('aria-label')!==description){el.setAttribute('aria-label',description);el.title=description}
 }
 
 function initLiveSpectrum(column){
- const nav=document.createElement('div');nav.className='live-view-tabs';nav.setAttribute('aria-label','Headset visualization');
+ const nav=document.createElement('div');nav.id='headsetViews';nav.className='live-view-tabs results-plot-modes';nav.setAttribute('aria-label','Headset visualization');
  const area=document.createElement('section');area.id='liveSpectrum';area.hidden=true;
- area.innerHTML='<div class="spectrum-controls"><label>Window (s)<select id="spectrumWindow"><option>2</option><option>4</option><option selected>8</option><option>16</option><option>30</option></select></label></div><p id="spectrumStatus" class="muted"></p><div id="groupedSpectra"><canvas id="combinedSpectrum" height="300" aria-label="Power spectral density by electrode"></canvas><canvas id="pairedSpectrum" height="300" hidden></canvas></div><div class="spectrum-grid"></div>';
- const help=document.createElement('p');help.textContent='Recomputed every 250 ms, with approximately 0.5-second visual smoothing of curves. Drag the left power axis up/down to change its scale; drag the bottom frequency axis left to reveal higher frequencies (up to 128 Hz), or right to zoom in. Double-click either axis to reset it. Grouped Gamma bars represent 30–40 Hz. The optional 60 Hz notch attenuates nearby power; turn off “60 Hz notch” in Display settings to inspect the unnotched signal. 128 Hz is the Nyquist limit at 256 samples/second, not a guarantee of flat hardware response. Frequencies above it cannot be resolved. With the notch off, no software high-pass or low-pass is applied to this PSD; each Welch segment still has its mean removed. The Y-axis is set from the first available samples and stays fixed as power changes; larger values clip at the top. Without a manual power scale, changing visible electrodes selects their fixed scale. Display smoothing does not change recordings or analysis. Uses 2-second Hann windows with 50% overlap, before the voltage display filters, with the selected PSD notch setting. PSD is in µV²/Hz; band power is in µV². Gaps are omitted per electrode. Other artifacts remain included and can raise power; this is a live monitor, not an artifact-cleaned result. The recent window selects how many seconds of EEG contribute; during startup, the available duration may be shorter. A longer recent window smooths the estimate. Gamma is particularly sensitive to muscle activity.';
- const layout=document.createElement('label');layout.id='spectrumLayout';layout.innerHTML='Electrodes <select id="spectrumGrouping"><option value="all">All electrodes</option><option value="lr">Left / Right</option><option value="ft">Frontal / Temporal</option><option value="separate">Separate electrodes</option></select>';layout.querySelector('select').onchange=drawLiveSpectrum;area.querySelector('.spectrum-controls').append(layout);
- const windowField=area.querySelector('#spectrumWindow').closest('label'),windowRow=personalElement('div',undefined,'spectrum-setting-row'),windowSelect=windowField.querySelector('select');windowSelect.setAttribute('aria-label','Spectrum window in seconds');windowRow.append(headsetTextHelp('Window (s)',[help]),windowSelect);windowField.replaceWith(windowRow);
- const electrodesHelp=personalElement('p','Choose whether to overlay all electrodes, group left and right, group frontal and temporal, or draw each separately. Electrode colors match the voltage traces. These are display arrangements, not new references or changes to the recorded data. Use the electrode controls above the plot to hide or restore channels. Group by frequency bands switches the spectrum to integrated conventional-band power.');
- const electrodeRow=personalElement('div',undefined,'spectrum-setting-row');electrodeRow.id='spectrumLayout';const groupSelect=layout.querySelector('select');groupSelect.setAttribute('aria-label','Spectrum electrode grouping');electrodeRow.append(headsetTextHelp('Electrodes',[electrodesHelp]),groupSelect);layout.replaceWith(electrodeRow);
- const bandGroup=personalButton('Group by frequency bands',()=>{const grouped=bandGroup.getAttribute('aria-pressed')!=='true';bandGroup.setAttribute('aria-pressed',String(grouped));bandGroup.textContent=grouped?'Display all frequency values':'Group by frequency bands';drawLiveSpectrum()});bandGroup.id='bandGrouping';bandGroup.setAttribute('aria-pressed','false');area.querySelector('.spectrum-controls').append(bandGroup);
- hiddenSpectrumBands.clear();$('spectrumOptions').append(area.querySelector('.spectrum-controls'));
+ area.innerHTML='<div id="spectrumLegend" role="group" aria-label="Visible spectrum electrodes"></div><p id="spectrumStatus" class="muted"></p><div id="groupedSpectra"><canvas id="combinedSpectrum" height="300" aria-label="Power spectral density by electrode"></canvas><canvas id="pairedSpectrum" height="300" hidden></canvas></div><div class="spectrum-grid"></div>';
+ const help=document.createElement('p');help.textContent='Recomputed every 250 ms, with approximately 0.5-second visual smoothing of curves. Drag the left power axis up/down to change its scale; drag the bottom frequency axis left to reveal higher frequencies (up to 128 Hz), or right to zoom in. Double-click either axis to reset it. Grouped Gamma bars represent 30–40 Hz. The optional 60 Hz notch attenuates nearby power; turn off “60 Hz notch” in Display settings to inspect the unnotched signal. 128 Hz is the Nyquist limit at 256 samples/second, not a guarantee of flat hardware response. Frequencies above it cannot be resolved. High pass and low pass apply the EEG display filters’ power response to each frequency bin. Turn off all three filters to inspect the full spectrum. Each Welch segment has its mean removed. The Y-axis is set from the first available samples and stays fixed as power changes; larger values clip at the top. Without a manual power scale, changing visible electrodes selects their fixed scale. Display smoothing does not change recordings or analysis. Uses 2-second Hann windows with 50% overlap. PSD is in µV²/Hz; band power is in µV². Each electrode skips flagged samples and gaps. Shorter clean stretches use 1 or 0.5 second segments with reduced frequency resolution. With no clean half-second, a faint red preview includes flagged samples. Red also warns of poor contact, missing data or very little clean EEG. Hover over an electrode to see how much was excluded. The recent window selects how many seconds of EEG contribute; during startup, the available duration may be shorter. A longer recent window smooths the estimate. Gamma is particularly sensitive to muscle activity.';
+ $('spectrumHeading').append(headsetTextHelp('Spectrum settings',[
+  personalElement('p','Window length sets how much recent data to use for EEG, fNIRS, rotation and acceleration. A longer window gives a steadier spectrum but responds more slowly to changes. Short windows make changes easier to spot but can miss slow fNIRS rhythms.'),
+  personalElement('p','The default is 8 seconds. As readings arrive, each plot uses the available data up to that length. EEG and motion average shorter segments within the window. The fNIRS baseline and the time series stay unchanged.'),
+  personalElement('h3','EEG power'),help
+ ]));
+ const electrodesHelp=personalElement('p','Use one plot, split electrodes by side or location, or give each electrode its own plot. The lines keep their electrode colors. Group by frequency bands shows integrated power for each band. These settings affect only the EEG display.');
+ $('groupingHeading').append(headsetTextHelp('Display groupings',[electrodesHelp]));
+ $('spectrumGrouping').onchange=drawLiveSpectrum;
+ $('bandGrouping').onchange=drawLiveSpectrum;
+ hiddenSpectrumBands.clear();
+ const legend=area.querySelector('#spectrumLegend');
+ for(const ch of electrodeNames(boot.channels)){
+  const toggle=personalButton('',()=>toggleHeadsetChannel(ch));
+  toggle.append(personalElement('span','','spectrum-cause'),personalElement('span',electrodeLabel(ch)));
+  toggle.dataset.channel=ch;
+  toggle.setAttribute('aria-pressed',String(!hiddenTraceChannels.has(ch)));
+  legend.append(toggle);
+ }
  for(const ch of electrodeNames(boot.channels)){const card=document.createElement('div');electrodeGridPosition(card,ch);const plot=document.createElement('canvas');plot.id='liveSpectrum'+ch;plot.height=190;card.append(plot);area.querySelector('.spectrum-grid').append(card)}
  const notchLabel=document.createElement('label');notchLabel.className='setting-switch';notchLabel.id='spectrumNotchSetting';notchLabel.innerHTML='<input id="spectrumNotch" type="checkbox" checked> 60 Hz notch';$('displayFiltersSlot').querySelector('.display-filter-controls').append(notchLabel);$('spectrumNotch').onchange=()=>{drawTrace();drawLiveSpectrum()};
- const change=kind=>{const spectral=kind==='spectral';area.hidden=!spectral;const legend=$('signalPanel').querySelector('.artifact-key');if(legend)legend.hidden=spectral;$('trace').hidden=spectral;$('traceScaleLabel').hidden=spectral;$('traceEmpty').classList.toggle('spectral-hidden',spectral);for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.view===kind));drawLiveSpectrum();if(!spectral)drawTrace()};
- for(const [kind,label] of [['voltage','Voltage'],['spectral','Power spectrum']]){const b=personalButton(label,()=>change(kind));b.dataset.view=kind;b.setAttribute('aria-pressed',String(kind==='voltage'));nav.append(b)}column.prepend(nav);$('traceScaleLabel').after(area);renderBandControls();$('spectrumWindow').onchange=drawLiveSpectrum;
+ const change=kind=>{for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.view===kind));refreshOptics();drawLiveSpectrum();if(kind==='voltage'&&!$('trace').hidden)drawTrace()};
+ for(const [kind,label] of [['voltage','Time series'],['spectral','Power spectrum']]){const b=personalButton(label,()=>change(kind));b.dataset.view=kind;b.setAttribute('aria-pressed',String(kind==='voltage'));nav.append(b)}column.prepend(nav);const label=personalElement('small','EEG','signal-source');label.id='eegLabel';$('trace').before(label);$('traceScaleLabel').after(area);renderBandControls();
+ $('spectrumWindow').onchange=()=>{
+  // Discard late optical replies from the previous window. Keep the calibrated baseline.
+  opticsRevision++;monitorNext=opticalPSDNext=0;monitorData=opticalPSD=null;
+  $('opticsTrace').hidden=true;
+  if(!$('opticsPanel').hidden)$('opticsStatus').textContent='Updating…';
+  refreshOptics();drawLiveSpectrum();drawMotionTraces();
+ };
 }
+function syncVoltageLabels(){
+ const labels=$('voltageChannels');
+ if(!labels?.children)return;
+ for(const button of labels.children){
+  const ch=button.dataset.channel,visible=!hiddenTraceChannels.has(ch);
+  button.setAttribute('aria-pressed',String(visible));
+  button.title=(visible?'Dim ':'Restore ')+electrodeLabel(ch);
+ }
+}
+function toggleHeadsetChannel(ch){
+ if(hiddenTraceChannels.has(ch))hiddenTraceChannels.delete(ch);else hiddenTraceChannels.add(ch);
+ syncVoltageLabels();
+ renderArtifacts();
+ drawLiveSpectrum();
+ if($('trace')?.hidden===false)drawTrace();
+}
+function updateSpectrumLegend(data){
+ for(const button of $('spectrumLegend').children){
+  const ch=button.dataset.channel,i=boot.channels.indexOf(ch),entry=data?.channels[i];
+  const visible=!hiddenTraceChannels.has(ch),pressed=String(visible);
+  if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
+  const ink=spectrumInk(visible?entry:null,i);
+  if(button.dataset.ink!==ink){button.style.setProperty('color',ink,'important');button.dataset.ink=ink}
+  const causes=visible?entry?.causes||[]:[];
+  const caption=causes[0]||'';
+  if(button.firstElementChild.textContent!==caption)button.firstElementChild.textContent=caption;
+  const note=entry?.preview_only?'Preview includes artifacts · no clean half-second':entry?.excluded_seconds?Number(entry.excluded_seconds.toFixed(2))+' s excluded':'';
+  const title=[(visible?'Hide ':'Show ')+electrodeLabel(ch),...causes,visible?note:''].filter(Boolean).join(' · ');
+  if(button.title!==title)button.title=title;
+ }
+}
+function spectrumCauses(ch,regions,contact,gap){
+ // Newest identifiable event first. Keep other causes in the tooltip.
+ const labels=artifactCaptions(regions,[ch]).sort((a,b)=>b.offset-a.offset).map(artifactDescription);
+ if(contact?.state&&contact.level!=='green')labels.push(contact.state);
+ if(gap)labels.push('Data missing');
+ const captions=new Set();
+ for(const label of labels){
+  if(/blink/i.test(label))captions.add('👁 Blink');
+  else if(/eye movement/i.test(label))captions.add('👁 Eye movement');
+  else if(label==='Muscle')captions.add('💢 Muscle');
+  else if(label==='Electrode contact')captions.add('● Electrode contact');
+  else if(label==='60 Hz interference')captions.add('● 60 Hz');
+  else if(label==='Data missing')captions.add('Data missing');
+  else if(/head|tongue|speech/i.test(label))captions.add('💢 '+label);
+ }
+ return [...captions];
+}
+function liveSpectrumQuality(data,seconds,notch=true){
+ if(!data)return null;
+ // A newer movement can already be visible in the time series while the
+ // previous clean spectrum is still on screen. Color only the displayed bins.
+ const frame=state.spectrum_quality||state;
+ const end=frame.end??state.display_trace?.times?.at(-1);
+ const channels=data.channels.map((entry,i)=>{
+  if(!entry)return null;
+  const ch=boot.channels[i];
+  const regions=frame.artifact_regions?.filter(a=>a.channels.includes(ch)&&a.offset>=end-seconds&&a.onset<=end)||[];
+  const lineRemoved=notch&&regions.some(a=>a.mains_only&&a.offset>=end-2);
+  const contact=frame.contact?.find(q=>q.channel===ch);
+  const relevant=regions.filter(a=>!notch||!a.mains_only);
+  // A recognized excursion can keep the one-second contact card and the
+  // two-second quality check elevated after the PSD already excluded it.
+  const masked=entry.excluded_seconds>0&&!entry.preview_only;
+  const pending=relevant.filter(a=>!masked||a.mains_only||a.offset>entry.mask_end+1/256);
+  const accounted=masked&&entry.mask_end>=end-3;
+  const coveredClip=accounted&&(contact?.clip_masked??['Probable blink','Eye movement','Muscle'].includes(contact?.state));
+  const contactFault=contact?.level==='red'&&!coveredClip;
+  const review=!accounted&&!lineRemoved&&(contact?.level==='yellow'||frame.quality?.some(q=>q.channel===ch&&q.state==='review'));
+  const scarce=masked&&entry.excluded_seconds>(data.duration||seconds)/2;
+  const noisy=entry.preview_only||entry.gap||contactFault||pending.length>0||review||scarce;
+  const causes=noisy?spectrumCauses(ch,entry.preview_only||scarce?relevant:pending,contact,entry.gap):
+   masked?spectrumCauses(ch,relevant.filter(a=>a.offset>=end-1),null,false).map(s=>s+' excluded'):[];
+  return {...entry,artifact:Boolean(noisy),causes};
+ });
+ const short=channels.filter((e,i)=>e?.segment_seconds<2&&!hiddenTraceChannels.has(boot.channels[i]));
+ const notices=[];
+ if(channels.some((e,i)=>e?.preview_only&&!hiddenTraceChannels.has(boot.channels[i])))notices.push('No clean half-second on affected channels · preview includes artifacts');
+ if(short.length)notices.push([...new Set(short.map(e=>e.segment_seconds))].join(' / ')+' s segments · lower resolution');
+ return {...data,channels,artifact:channels.some((e,i)=>e?.artifact&&!hiddenTraceChannels.has(boot.channels[i])),warning:notices.join(' · ')};
+}
+function spectrumInk(entry,i){return entry?.artifact?'#d33441':colors[i]}
+function spectrumOpacity(entry,clean=1){return entry?.artifact ? .30 : clean}
 function drawLiveSpectrum(){
  if(!$('liveSpectrum')||$('liveSpectrum').hidden)return;
- const seconds=$('spectrumWindow').value,notch=$('spectrumNotch')?.checked!==false,data=smoothSpectrum(state?.stale?null:spectrumDisplayData(state?.live_spectra?.[seconds],notch),seconds+'/'+notch),bands=$('bandGrouping').getAttribute('aria-pressed')==='true';
- $('spectrumStatus').textContent=state?.stale?'Waiting for live EEG':data?'':'Collecting at least 2 seconds of continuous EEG…';$('spectrumStatus').hidden=!$('spectrumStatus').textContent;
- const grouping=$('spectrumGrouping').value,combined=grouping!=='separate';$('spectrumLayout').hidden=false;$('groupedSpectra').hidden=!combined;$('liveSpectrum').querySelector('.spectrum-grid').hidden=combined;
+ const seconds=$('spectrumWindow').value,notch=$('spectrumNotch')?.checked!==false,filters=spectrumFilters(),data=liveSpectrumQuality(smoothSpectrum(state?.stale?null:spectrumDisplayData(state?.live_spectra?.[seconds],notch,filters),seconds+'/'+notch+'/'+filters),Number(seconds),notch),bands=$('bandGrouping').checked;
+ updateSpectrumLegend(data);
+ $('spectrumStatus').textContent=state?.stale?'Waiting for live EEG':data?.warning||'';$('spectrumStatus').hidden=!$('spectrumStatus').textContent;
+ const grouping=$('spectrumGrouping').querySelector('input:checked').value,combined=grouping!=='separate';$('groupedSpectra').hidden=!combined;$('liveSpectrum').querySelector('.spectrum-grid').hidden=combined;
  if(combined){const groups=spectrumGroups(grouping);$('pairedSpectrum').hidden=groups.length<2;groups.forEach((g,i)=>(bands?drawCombinedBands:drawCombinedSpectrum)(data,i?'pairedSpectrum':'combinedSpectrum',g.channels,g.label,i===0));return}
  const labels=['δ 1–4','θ 4–8','α 8–13','β 13–20','β 20–30','γ 30–40'];
  boot.channels.forEach((ch,i)=>{const el=$('liveSpectrum'+ch);el.parentElement.hidden=hiddenTraceChannels.has(ch);if(el.parentElement.hidden)return;const {ctx,w,h}=canvas(el.id),entry=data?.channels[i],l=46,r=w-12,t=30,b=h-35;
- text(ctx,electrodeLabel(ch),48,13,colors[i],11);if(bands||i===boot.channels.findIndex(ch=>!hiddenTraceChannels.has(ch)))text(ctx,bands?'µV²':'µV²/Hz',2,13);if(!entry||state?.stale){text(ctx,'Waiting for usable samples',l,65);return}
+ text(ctx,electrodeLabel(ch),48,13,spectrumInk(entry,i),11);if(bands||i===boot.channels.findIndex(ch=>!hiddenTraceChannels.has(ch)))text(ctx,bands?'µV²':'µV²/Hz',2,13);if(!entry||state?.stale){text(ctx,state?.stale?'No current EEG':'Need 0.5 s of continuous EEG',l,65);return}
  const values=bands?entry.bands:entry.psd,auto=bands?smoothSpectrumAxis('channel'+i,Math.max(.01,...values.filter((v,j)=>!hiddenSpectrumBands.has(j)))*1.1):psdMaximum(data);const max=bands?chartAxis(el,'bands',0,auto,{l,t,b},drawLiveSpectrum,'positive')[1]:auto;if(!bands){if(el._verticalAxes)el._verticalAxes.length=0;bindLiveSpectrumScale(el,{l,r,t,b,max});drawFrequencyGuides(ctx,l,r,t,b)}else el._spectrumGeometry=null;for(let k=0;k<=3;k++){const y=b-k*(b-t)/3;line(ctx,[[l,y],[r,y]],'#e1e7ee');if(bands||i===boot.channels.findIndex(ch=>!hiddenTraceChannels.has(ch)))text(ctx,(max*k/3).toPrecision(2),1,y+3)}
- if(bands){const visible=visibleBandIndices(),step=(r-l)/Math.max(1,visible.length);visible.forEach((j,position)=>{const v=values[j];ctx.fillStyle=colors[i];ctx.globalAlpha=.75;ctx.fillRect(l+position*step+step*.15,b-Math.min(v/max,1)*(b-t),step*.7,Math.min(v/max,1)*(b-t));ctx.globalAlpha=1;text(ctx,labels[j],l+position*step,b+16,undefined,8)})}
- else{line(ctx,values.map((v,j)=>[frequencyX(data.frequencies[j],l,r),frequencyVisible(data.frequencies[j])?b-Math.min(v/max,1)*(b-t):NaN]),colors[i],1.6);drawFrequencyTicks(ctx,l,r,b)}
+ if(bands){const visible=visibleBandIndices(),step=(r-l)/Math.max(1,visible.length);visible.forEach((j,position)=>{const v=values[j];ctx.fillStyle=spectrumInk(entry,i);ctx.globalAlpha=spectrumOpacity(entry,.75);ctx.fillRect(l+position*step+step*.15,b-Math.min(v/max,1)*(b-t),step*.7,Math.min(v/max,1)*(b-t));ctx.globalAlpha=1;text(ctx,labels[j],l+position*step,b+16,undefined,8)})}
+ else{line(ctx,values.map((v,j)=>[frequencyX(data.frequencies[j],l,r),frequencyVisible(data.frequencies[j])?b-Math.min(v/max,1)*(b-t):NaN]),spectrumInk(entry,i),1.6,spectrumOpacity(entry));drawFrequencyTicks(ctx,l,r,b)}
  });
 }
 
@@ -244,36 +1333,65 @@ function spectrumGroups(mode){return mode==='lr'?[{label:'Left',channels:['AF7',
 function drawCombinedSpectrum(data,id='combinedSpectrum',include=boot.channels,title='',labelAxis=true,options={}){
  const {ctx,w,h}=canvas(id),l=48,r=w-15,b=h-36;let t=38;
  const channels=boot.channels.map((ch,i)=>({ch,i,entry:data?.channels[i]})).sort((a,b)=>include.indexOf(a.ch)-include.indexOf(b.ch)).filter(c=>include.includes(c.ch)&&(options.training||options.recorded||!hiddenTraceChannels.has(c.ch)));
- if(labelAxis)text(ctx,'µV²/Hz',2,13);if(title)text(ctx,title,l,12);let legendX=l,legendY=24;channels.forEach(c=>{const label=electrodeLabel(c.ch)+(c.entry?'':' · waiting');ctx.font='10px -apple-system,sans-serif';const width=ctx.measureText(label).width;if(legendX+width>r){legendX=l;legendY+=13}text(ctx,label,legendX,legendY,colors[c.i],10);legendX+=width+18});t=Math.max(t,legendY+15);
+ if(labelAxis)text(ctx,'µV²/Hz',2,13);if(title)text(ctx,title,l,12);
+ if(options.recorded||options.training){let legendX=l,legendY=24;channels.forEach(c=>{const label=electrodeLabel(c.ch)+(c.entry?'':' · waiting');ctx.font='10px -apple-system,sans-serif';const width=ctx.measureText(label).width;if(legendX+width>r){legendX=l;legendY+=13}text(ctx,label,legendX,legendY,spectrumInk(c.entry,c.i),10);legendX+=width+18});t=Math.max(t,legendY+15);}else t=24;
  const hidden=options.hiddenBands||hiddenSpectrumBands,visible=f=>{const i=spectrumBandDefinitions.findIndex(([,lo,hi],i)=>f>=lo&&(f<hi||i===5&&f<=hi));return i>=0&&!hidden.has(i)},bands=spectrumBandDefinitions.filter((_,i)=>!hidden.has(i)),total=bands.reduce((sum,[,lo,hi])=>sum+hi-lo,0),rx=f=>l+bands.reduce((sum,[,lo,hi])=>sum+Math.max(0,Math.min(f,hi)-lo),0)/Math.max(1,total)*(r-l);const auto=options.recorded?(options.axes[options.key]??=Math.max(.01,...channels.flatMap(c=>(c.entry?.psd||[]).filter((v,j)=>visible(data.frequencies[j]))))*1.15):options.training?smoothSpectrumAxis('feedback-preview',Math.max(.01,...channels.flatMap(c=>(c.entry?.psd||[]).filter((v,j)=>data.frequencies[j]<=40)))*1.1,!!data):psdMaximum(data);const x=f=>options.training?l+f/40*(r-l):options.recorded?rx(f):frequencyX(f,l,r);if(options.recorded){bands.forEach(([name,lo,hi],i)=>{ctx.fillStyle=i%2?'#34567804':'#34567809';ctx.fillRect(x(lo),t,x(hi)-x(lo),b-t);text(ctx,name,(x(lo)+x(hi))/2-10,t+12,'#8796a6',9)})}else if(!options.training)drawFrequencyGuides(ctx,l,r,t,b);
  const el=$(id);
  const max=options.training||options.recorded?chartAxis(el,'power-'+(options.key||''),0,auto,{l,t,b},()=>drawCombinedSpectrum(data,id,include,title,labelAxis,options),'positive')[1]:auto;
  if(!options.training&&!options.recorded){if(el._verticalAxes)el._verticalAxes.length=0;bindLiveSpectrumScale(el,{l,r,t,b,max})}
- for(let k=0;k<=4;k++){const y=b-k*(b-t)/4;line(ctx,[[l,y],[r,y]],'#e1e7ee');if(labelAxis)text(ctx,(max*k/4).toPrecision(2),2,y+3)}
+ for(let k=0;k<=4;k++){const y=b-k*(b-t)/4;line(ctx,[[l,y],[r,y]],'#e1e7ee');if(labelAxis)text(ctx,Number((max*k/4).toPrecision(4)),2,y+3)}
  if(options.training||options.recorded){for(const f of (options.recorded?[1,4,8,12,20,30,40].filter(visible):[0,4,8,13,20,30,40]))text(ctx,String(f),x(f)-5,b+16);text(ctx,'Hz',r-12,b+31)}else drawFrequencyTicks(ctx,l,r,b);
- if((!options.recorded&&state?.stale)||!channels.some(c=>c.entry)){text(ctx,channels.length?'Waiting for usable samples':'Select an electrode above',l,65);return}
- if(options.recorded){ctx.save();ctx.beginPath();ctx.rect(l,t,r-l,b-t);ctx.clip();for(const c of channels){if(!c.entry?.ci_low||!c.entry?.ci_high)continue;for(const [,lo,hi]of bands){const ids=data.frequencies.map((f,i)=>f>=lo&&f<=hi?i:-1).filter(i=>i>=0);if(ids.length<2)continue;ctx.beginPath();ids.forEach((j,k)=>{const px=x(data.frequencies[j]),py=b-c.entry.ci_high[j]/max*(b-t);k?ctx.lineTo(px,py):ctx.moveTo(px,py)});[...ids].reverse().forEach(j=>ctx.lineTo(x(data.frequencies[j]),b-c.entry.ci_low[j]/max*(b-t)));ctx.closePath();ctx.fillStyle=colors[c.i];ctx.globalAlpha=.13;ctx.fill()}}ctx.restore()}
- if(options.references?.length){ctx.save();ctx.beginPath();ctx.rect(l,t,r-l,b-t);ctx.clip();for(const reference of options.references){ctx.setLineDash(reference.dash);for(const c of channels){line(ctx,reference.psd[c.i].map((v,j)=>[x(1+j*.5),visible(1+j*.5)?b-Math.min(v/max,1)*(b-t):NaN]),colors[c.i],1.4)}}ctx.restore()}
+ if((!options.recorded&&state?.stale)||!channels.some(c=>c.entry)){text(ctx,channels.length?(options.recorded?'No recorded spectrum':state?.stale?'No current EEG':'Need 0.5 s of continuous EEG'):'Select an electrode above',l,65);return}
+ if(options.recorded){ctx.save();ctx.beginPath();ctx.rect(l,t,r-l,b-t);ctx.clip();for(const c of channels){if(!c.entry?.ci_low||!c.entry?.ci_high)continue;for(const [,lo,hi]of bands){const ids=data.frequencies.map((f,i)=>f>=lo&&f<=hi?i:-1).filter(i=>i>=0);if(ids.length<2)continue;ctx.beginPath();ids.forEach((j,k)=>{const px=x(data.frequencies[j]),py=b-c.entry.ci_high[j]/max*(b-t);k?ctx.lineTo(px,py):ctx.moveTo(px,py)});[...ids].reverse().forEach(j=>ctx.lineTo(x(data.frequencies[j]),b-c.entry.ci_low[j]/max*(b-t)));ctx.closePath();ctx.fillStyle=spectrumInk(c.entry,c.i);ctx.globalAlpha=.13;ctx.fill()}}ctx.restore()}
+ if(options.references?.length){ctx.save();ctx.beginPath();ctx.rect(l,t,r-l,b-t);ctx.clip();for(const reference of options.references){ctx.setLineDash(reference.dash);for(const c of channels){line(ctx,reference.psd[c.i].map((v,j)=>[x(1+j*.5),visible(1+j*.5)?b-Math.min(v/max,1)*(b-t):NaN]),spectrumInk(c.entry,c.i),1.4)}}ctx.restore()}
  ctx.save();ctx.beginPath();ctx.rect(l,t,r-l,b-t);ctx.clip();
- for(const c of channels)if(c.entry)line(ctx,c.entry.psd.map((v,j)=>[x(data.frequencies[j]),(options.training?data.frequencies[j]<=40:(options.recorded?visible(data.frequencies[j]):frequencyVisible(data.frequencies[j])))?b-Math.min(v/max,1)*(b-t):NaN]),colors[c.i],1.7);ctx.restore();
+ for(const c of channels)if(c.entry)line(ctx,c.entry.psd.map((v,j)=>[x(data.frequencies[j]),(options.training?data.frequencies[j]<=40:(options.recorded?visible(data.frequencies[j]):frequencyVisible(data.frequencies[j])))?b-Math.min(v/max,1)*(b-t):NaN]),spectrumInk(c.entry,c.i),1.7,spectrumOpacity(c.entry));ctx.restore();
 }
 
 const fixedSpectrumAxes={};
 // Manual scales are display-only and shared by the live electrode plots.
 const liveSpectrumScale={high:40,power:null};
-function spectrumDisplayData(entry,notch=true){if(!entry)return null;return notch?entry:{...entry,channels:entry.raw_channels||[]}}
+function spectrumFilters(){
+ const highPass=$('displayHighPass')?.checked?Number($('displayLow').value):0;
+ const lowPass=$('displayLowPass')?.checked?Number($('displayHigh').value):0;
+ return [highPass,lowPass];
+}
+function spectrumDisplayData(entry,notch=true,[hp,lp]=spectrumFilters()){
+ if(!entry)return null;
+ const data=notch?entry:{...entry,channels:entry.raw_channels||[]};
+ if(!hp&&!lp)return data;
+ // Squared frequency responses of the two displayTrace recurrences at 256 Hz.
+ // Weight the Welch bins before integration, without modifying the shared spectra.
+ const a=1/(1+2*Math.PI*hp/256),b=Math.exp(-2*Math.PI*lp/256);
+ const gains=data.frequencies.map(f=>{
+  const d=4*Math.sin(Math.PI*f/256)**2;
+  return (hp?a*a*d/((1-a)**2+a*d):1)*(lp?(1-b)**2/((1-b)**2+b*d):1);
+ });
+ const step=data.frequencies[1]-data.frequencies[0];
+ return {...data,channels:data.channels.map(ch=>{
+  if(!ch)return null;
+  const psd=ch.psd.map((power,i)=>power*gains[i]);
+  const bands=spectrumBandDefinitions.map(([,lo,hi])=>{
+   let total=0;
+   for(let i=0;i<psd.length&&data.frequencies[i]<hi;i++)if(data.frequencies[i]>=lo)total+=psd[i];
+   return total*step;
+  });
+  return {...ch,psd,bands};
+ })};
+}
 
 function liveSpectrumSpans(){return spectrumBandDefinitions.map(([name,lo,hi],i)=>[name,lo,Math.min(liveSpectrumScale.high,i===5?128:hi)]).filter(([,lo,hi],i)=>hi>lo&&!hiddenSpectrumBands.has(i))}
 function spectrumDraggedScale(start,delta,axis){return axis==='x'?Math.max(8,Math.min(128,start*Math.exp(-delta/180))):Math.max(.001,Math.min(1e9,start*Math.exp(delta/100)))}
 function bindLiveSpectrumScale(el,geometry){
+ const cursor=(axis,down=false)=>axis==='x'?(down?'var(--axis-x-grabbing)':'var(--axis-x-grab)'):axis==='y'?(down?'grabbing':'grab'):'';
  el._spectrumGeometry=geometry;if(el._spectrumScaleBound)return;el._spectrumScaleBound=true;el.style.touchAction='none';
  el.title='Drag left axis to scale power; drag bottom axis to scale frequency (up to 128 Hz). Double-click an axis to reset.';
  let drag=null;
- const position=e=>{const box=el.getBoundingClientRect();return {x:e.clientX-box.left,y:e.clientY-box.top}},axisAt=e=>{const g=el._spectrumGeometry;if(!g)return null;const {x,y}=position(e);return x<g.l&&y>=g.t-12&&y<=g.b+12?'y':x>=g.l&&x<=g.r&&y>=g.b?'x':null};
- el.addEventListener('pointerdown',e=>{if(e.button!==0)return;const axis=axisAt(e);if(!axis)return;e.preventDefault();const p=position(e);drag={axis,start:axis==='x'?liveSpectrumScale.high:el._spectrumGeometry.max,origin:axis==='x'?p.x:p.y};el.setPointerCapture(e.pointerId)});
- el.addEventListener('pointermove',e=>{const axis=drag?.axis||axisAt(e);el.style.cursor=axis==='x'?'ew-resize':axis==='y'?'ns-resize':'';if(!drag)return;const p=position(e),value=spectrumDraggedScale(drag.start,(drag.axis==='x'?p.x:p.y)-drag.origin,drag.axis);if(drag.axis==='x')liveSpectrumScale.high=value;else liveSpectrumScale.power=value;drawLiveSpectrum()});
- const end=e=>{drag=null;if(el.hasPointerCapture(e.pointerId))el.releasePointerCapture(e.pointerId)};
- el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);el.addEventListener('lostpointercapture',()=>{drag=null});
+ const position=e=>{const box=el.getBoundingClientRect();return {x:e.clientX-box.left,y:e.clientY-box.top}},axisAt=e=>{const g=el._spectrumGeometry;if(!g)return null;const {x,y}=position(e);return x>=0&&x<g.l&&y>=g.t-12&&y<=g.b+12?'y':x>=g.l&&x<=g.r&&y>=g.b?'x':null};
+ el.addEventListener('pointerdown',e=>{if(e.button!==0)return;const axis=axisAt(e);if(!axis)return;e.preventDefault();const p=position(e);drag={axis,start:axis==='x'?liveSpectrumScale.high:el._spectrumGeometry.max,origin:axis==='x'?p.x:p.y};el.style.cursor=cursor(axis,true);el.setPointerCapture(e.pointerId)});
+ el.addEventListener('pointermove',e=>{el.style.cursor=drag?cursor(drag.axis,true):cursor(axisAt(e));if(!drag)return;const p=position(e),value=spectrumDraggedScale(drag.start,(drag.axis==='x'?p.x:p.y)-drag.origin,drag.axis);if(drag.axis==='x')liveSpectrumScale.high=value;else liveSpectrumScale.power=value;drawLiveSpectrum()});
+ const end=e=>{if(!drag)return;drag=null;el.style.cursor=cursor(axisAt(e));if(el.hasPointerCapture(e.pointerId))el.releasePointerCapture(e.pointerId)};
+ el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);el.addEventListener('lostpointercapture',end);
  el.addEventListener('dblclick',e=>{const axis=axisAt(e);if(!axis)return;e.preventDefault();if(axis==='x')liveSpectrumScale.high=40;else liveSpectrumScale.power=null;drawLiveSpectrum()});
 }
 
@@ -283,14 +1401,14 @@ function smoothSpectrum(target,key,clock=performance.now()){
  const old=spectrumAnimation;
  if(old.key!==key||!old.data||clock-old.time>1500){spectrumAnimation={key,time:clock,data:JSON.parse(JSON.stringify(target)),axes:{}};return spectrumAnimation.data}
  const alpha=1-Math.exp(-Math.max(0,clock-old.time)/500);old.time=clock;
- old.data={...target,channels:target.channels.map((entry,i)=>{if(!entry)return null;const previous=old.data.channels[i];if(!previous||previous.psd.length!==entry.psd.length)return {...entry,psd:[...entry.psd],bands:[...entry.bands]};return {...entry,psd:entry.psd.map((v,j)=>previous.psd[j]+alpha*(v-previous.psd[j])),bands:entry.bands.map((v,j)=>previous.bands[j]+alpha*(v-previous.bands[j]))}})};
+ old.data={...target,channels:target.channels.map((entry,i)=>{if(!entry)return null;const previous=old.data.channels[i];if(!previous||previous.psd.length!==entry.psd.length||previous.preview_only!==entry.preview_only||previous.mask_end!==entry.mask_end)return {...entry,psd:[...entry.psd],bands:[...entry.bands]};return {...entry,psd:entry.psd.map((v,j)=>previous.psd[j]+alpha*(v-previous.psd[j])),bands:entry.bands.map((v,j)=>previous.bands[j]+alpha*(v-previous.bands[j]))}})};
  return old.data;
 }
 function smoothSpectrumAxis(key,target,ready=true){
  // Scale only on an explicit visibility change, never in response to evolving EEG.
- key=$('bandGrouping').getAttribute('aria-pressed')+'/'+key+'/'+[...hiddenSpectrumBands].sort().join(',')+'/'+[...hiddenTraceChannels].sort().join(',');
+ key=$('bandGrouping').checked+'/'+key+'/'+[...hiddenSpectrumBands].sort().join(',')+'/'+[...hiddenTraceChannels].sort().join(',');
  if(!ready)return fixedSpectrumAxes[key]||target;
- if(fixedSpectrumAxes[key]===undefined)fixedSpectrumAxes[key]=target;
+ if(fixedSpectrumAxes[key]===undefined)fixedSpectrumAxes[key]=niceAxisBound(target);
  return fixedSpectrumAxes[key];
 }
 
@@ -316,20 +1434,31 @@ function drawCombinedBands(data,id,include,title,labelAxis,options={}){
  const channels=boot.channels.map((ch,i)=>({ch,i,entry:data?.channels[i]})).sort((a,b)=>include.indexOf(a.ch)-include.indexOf(b.ch)).filter(c=>include.includes(c.ch)&&(options.recorded||!hiddenTraceChannels.has(c.ch)));
  const byBand=true,names=['Delta','Theta','Alpha','Low β','High β','Gamma'],palette=['#839bb2','#8171a8','#3a9a8b','#ba984c','#be805c','#aa708d'];
  if(labelAxis)text(ctx,'µV²',2,13);if(title)text(ctx,title,l,13);
- const legend=byBand?channels.map(c=>[electrodeLabel(c.ch),colors[c.i]]):names.map((n,i)=>[n,palette[i]]);
+ if(options.recorded){
+ const legend=byBand?channels.map(c=>[electrodeLabel(c.ch),spectrumInk(c.entry,c.i)]):names.map((n,i)=>[n,palette[i]]);
  let legendX=l,legendY=29;legend.forEach(([n,color])=>{ctx.font='10px -apple-system,sans-serif';const width=ctx.measureText(n).width;if(legendX+width>r){legendX=l;legendY+=13}text(ctx,n,legendX,legendY,color,10);legendX+=width+18});t=Math.max(t,legendY+15);
+ }else t=24;
  const hidden=options.hiddenBands||hiddenSpectrumBands;const auto=options.recorded?(options.axes[options.key]??=Math.max(.01,...channels.flatMap(c=>(c.entry?.bands||[]).filter((v,j)=>!hidden.has(j))))*1.15):smoothSpectrumAxis('groupBands',Math.max(1,...(data?.channels||[]).flatMap((c,i)=>hiddenTraceChannels.has(boot.channels[i])?[]:(c?.bands||[]).filter((v,j)=>!hiddenSpectrumBands.has(j))))*1.15,Boolean(data?.channels?.some(Boolean)));
  const max=chartAxis($(id),'bands-'+(options.key||''),0,auto,{l,t,b},()=>drawCombinedBands(data,id,include,title,labelAxis,options),'positive')[1];
- for(let k=0;k<=4;k++){const y=b-k*(b-t)/4;line(ctx,[[l,y],[r,y]],'#e1e7ee');if(labelAxis)text(ctx,(max*k/4).toPrecision(2),2,y+3)}
- if((!options.recorded&&state?.stale)||!channels.some(c=>c.entry)){text(ctx,channels.length?'Waiting for usable samples':'Select an electrode above',l,80);return}
+ for(let k=0;k<=4;k++){const y=b-k*(b-t)/4;line(ctx,[[l,y],[r,y]],'#e1e7ee');if(labelAxis)text(ctx,Number((max*k/4).toPrecision(4)),2,y+3)}
+ if((!options.recorded&&state?.stale)||!channels.some(c=>c.entry)){text(ctx,channels.length?(options.recorded?'No recorded spectrum':state?.stale?'No current EEG':'Need 0.5 s of continuous EEG'):'Select an electrode above',l,80);return}
  const visible=options.recorded?spectrumBandDefinitions.map((_,i)=>i).filter(i=>!hidden.has(i)):visibleBandIndices(),groups=visible.length,step=(r-l)/Math.max(1,groups),count=byBand?channels.length:6,width=step*.78/count;
  for(let g=0;g<groups;g++){const bandIndex=visible[g];
  text(ctx,byBand?names[bandIndex]:channels[g].ch,l+g*step+step*.1,b+17,undefined,10);
- for(let j=0;j<count;j++){const c=byBand?channels[j]:channels[g],band=byBand?bandIndex:j;if(!c.entry)continue;const height=Math.min(1,c.entry.bands[band]/max)*(b-t);ctx.fillStyle=byBand?colors[c.i]:palette[band];ctx.globalAlpha=.8;ctx.fillRect(l+g*step+step*.1+j*width,b-height,width*.85,height);ctx.globalAlpha=1}
+ for(let j=0;j<count;j++){const c=byBand?channels[j]:channels[g],band=byBand?bandIndex:j;if(!c.entry)continue;const height=Math.min(1,c.entry.bands[band]/max)*(b-t);ctx.fillStyle=byBand?spectrumInk(c.entry,c.i):palette[band];ctx.globalAlpha=spectrumOpacity(c.entry,.8);ctx.fillRect(l+g*step+step*.1+j*width,b-height,width*.85,height);ctx.globalAlpha=1}
  }
 }
 
 const motionDisplayCache={};
+function motionWindowEnd(key,latest,tick=performance.now()){
+ return sensorWindowEnd(key,latest,tick);
+}
+function motionWindow(rows,end){
+ // Keep the playback buffer and the predecessor at the left clipping edge.
+ const start=rows.findIndex(r=>r[0]>=end-8.2);
+ if(start<0)return [];
+ return rows.slice(Math.max(0,start-1)).filter(r=>r[0]<=end);
+}
 function smoothMotionRows(key,rows){
  if(!rows.length){delete motionDisplayCache[key];return []}
  // BLE packet arrival times can overlap. Keep monotonic samples and never
@@ -339,7 +1468,7 @@ function smoothMotionRows(key,rows){
  let cache=motionDisplayCache[key];
  if(!cache||ordered.at(-1)[0]<cache.time-.25||ordered[0][0]>cache.time+.25)cache=motionDisplayCache[key]={time:-Infinity,value:null,rows:new Map()};
  for(const [t,value] of ordered){if(t<=cache.time)continue;
- const reset=!cache.value||t-cache.time>.25,alpha=reset?1:1-Math.exp(-Math.max(0,t-cache.time)/.5);
+ const reset=!cache.value||t-cache.time>.25,alpha=reset?1:1-Math.exp(-Math.max(0,t-cache.time)/.1);
  cache.value=value.map((v,i)=>reset?v:cache.value[i]+alpha*(v-cache.value[i]));cache.time=t;cache.rows.set(t,[...cache.value]);
  }
  for(const t of cache.rows.keys())if(t<ordered[0][0])cache.rows.delete(t);
@@ -632,7 +1761,8 @@ function initWritingRunWorkspace(){
   const information=[...context.children].filter(el=>el.tagName!=='SUMMARY'&&el.type!=='hidden');
   for(const el of information)el.remove();
   const captureInfo=information.find(el=>el.tagName==='DETAILS');if(captureInfo)captureInfo.querySelector('p').textContent='Across-app capture records new typing while the Run tab is active. Password fields and unsupported editors are excluded. Switching to another Bandstand workflow tab stops and saves the recording. Switching to another application does not stop across-app capture.';
-  for(const el of information){if(el.textContent.startsWith('Later phrases are evaluated'))el.textContent='Evaluation holds out time blocks with gaps between training and testing. Exact phrase repeats are excluded. Motor and eye activity may still contribute; above-baseline performance does not establish thought decoding.'}
+  for(const el of information){if(el.textContent.startsWith('Later phrases are evaluated'))el.textContent='The combined test trains on earlier days and excludes repeated training phrases and post-onset sessions. It compares the same four choices for each model. Movement and eye signals may contribute.'}
+  for(const el of information)if(el.textContent.startsWith('EEG ending'))el.textContent='A local model combines EEG with previously completed phrases, motion, pulse and optical summaries when available. The one-second delay option is exploratory and excluded from the forward test. Screen contents and audio are not collected.';
   context.append(options,headsetHelp('Decoder model and evaluation',information));
  }
  const performance=$('writingAnalysis').querySelector('.performance-panel');const explanation=performance?.querySelector(':scope > p:last-child');if(explanation){explanation.remove();performance.querySelector('h2').title=explanation.textContent;}
@@ -701,15 +1831,15 @@ async function openSavedWriting(record){
  host.replaceChildren();const title=personalElement('h2',record.title||'Writing decoder'),grid=personalElement('div',undefined,'saved-writing-grid'),history=sectionDisclosure('History','result-category'),test=sectionDisclosure('Held-out phrase prediction','result-category');
  const metrics=personalElement('div',undefined,'training-score-metrics');
  for(const [value,label]of [[result.history.words,'Words recorded'],[result.history.usable_words,'Usable word epochs'],[Math.max(0,(result.history.duration_seconds??(result.session.ended-result.session.started))/60).toFixed(1),'Minutes']]){const metric=personalElement('div');metric.append(personalElement('strong',String(value)),personalElement('span',label));metrics.append(metric)}history.append(metrics);if(result.history.sessions)history.append(personalElement('p',`${result.history.sessions} recordings`,'muted'));
- const report=result.decoder,score=report?.four_choice;if(!score)test.firstChild.textContent='Forward prediction test';
- if(score){test.append(personalElement('strong',Math.round(score.eeg*100)+'% correct'),personalElement('p',`${score.correct} / ${score.n} held-out phrases.`, 'muted'));
-  for(const [label,value]of [['Your EEG',score.eeg],['Random guessing',.25],['Previous writing',score.text_history],['Signal quality',score.signal_quality]]){if(!Number.isFinite(value))continue;const row=personalElement('div',undefined,'performance-row'+(label==='Random guessing'?' random-baseline':'')),bar=document.createElement('progress'),track=personalElement('div',undefined,'performance-track');bar.max=1;bar.value=value;bar.setAttribute('aria-label',label+': '+Math.round(value*100)+' percent');track.append(bar);if(score.chance_range){const band=personalElement('span',undefined,'chance-band');band.style.left=(score.chance_range.low*100)+'%';band.style.width=((score.chance_range.high-score.chance_range.low)*100)+'%';band.title='95% range expected from independent random guesses';track.append(band);if(label!=='Random guessing')row.classList.add(Math.round(value*score.n)>=score.chance_range.minimum_above?'above-chance':'within-chance')}row.append(personalElement('span',label),track,personalElement('strong',Math.round(value*100)+'%'));test.append(row)}
+ const report=result.decoder,{score,rows,headline,note}=writingComparison(report);if(!score)test.firstChild.textContent='Forward prediction test';
+ if(score){test.append(personalElement('strong',headline),personalElement('p',note,'muted'));
+  for(const [label,value]of rows){if(!Number.isFinite(value))continue;const row=personalElement('div',undefined,'performance-row'+(label==='Chance'?' random-baseline':'')),bar=document.createElement('progress'),track=personalElement('div',undefined,'performance-track');bar.max=1;bar.value=value;bar.setAttribute('aria-label',label+': '+Math.round(value*100)+' percent');track.append(bar);if(score.chance_range){const band=personalElement('span',undefined,'chance-band');band.style.left=(score.chance_range.low*100)+'%';band.style.width=((score.chance_range.high-score.chance_range.low)*100)+'%';band.title='95% range expected from independent random guesses';track.append(band);if(label!=='Chance')row.classList.add(Math.round(value*score.n)>=score.chance_range.minimum_above?'above-chance':'within-chance')}row.append(personalElement('span',label),track,personalElement('strong',Math.round(value*100)+'%'));test.append(row)}
  }else if(Number.isFinite(report?.accuracy)){test.append(personalElement('strong',Math.round(report.accuracy*100)+'% correct'),personalElement('p',`${report.validation_trials} later-block validation words · chance ${Math.round(report.chance*100)}%.`));}
  else test.append(personalElement('p',result.unavailable_reason||'No completed prediction test was saved by the end of this session.'));
  grid.append(history,test);host.append(title,grid);
  const more=sectionDisclosure('Supplementary results','results-supplementary',false);
  if(report&&result.scope)more.append(personalElement('p',result.scope));
- more.append(personalElement('p',score?'The phrase test uses EEG to select one of four phrases from held-out writing. Random guessing averages 25%.':'History includes recorded writing. Only usable EEG epochs contribute to testing.'));
+ more.append(personalElement('p',score?'Each model selects one of four held-out phrases. Motion can improve a prediction without indicating neural decoding. Where available, optical signals, pulse and movement contribute to the headset model. The all-input model adds previous writing.':'History includes recorded writing. Only usable EEG epochs contribute to testing.'));
  host.append(more);setResultsSessionBranch(record);
  const header=personalElement('div',undefined,'session-actions writing-session-header');header.append(title);host.prepend(header);
 }

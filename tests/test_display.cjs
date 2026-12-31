@@ -29,3 +29,24 @@ assert.equal(dense.overflow,false);
 for(let i=1;i<dense.placed.length;i++)assert.ok(dense.placed[i-1].x+dense.placed[i-1].width+8<=dense.placed[i].x);
 assert.ok(!source.slice(source.indexOf('function drawArtifactRegions('),source.indexOf('function layoutAnnotationLabels(')).includes("fillText('#'"));
 console.log('Dense right-edge IDs stay packed; duplicate box IDs removed');
+{
+ const marks=[],canvas={},channels=['TP9'];
+ const ctx={save(){},restore(){},measureText(text){return {width:7*text.length}},fillRect(){},fillText(text){marks.push(text)}};
+ const labels=['signal clipping','Horizontal eye movement','probable blink','60 Hz interference','probable blink'];
+ const regions=labels.map((label,id)=>({label,channels,id,onset:id,offset:id+.3,kind:id%2===0&&id!==0?'ocular':'noise'}));
+ const env={monitorRegions:()=>regions,boot:{channels},$:()=>canvas};
+ vm.createContext(env);
+ vm.runInContext(source.slice(source.indexOf('function artifactRows('),source.indexOf('function overflowRuns(')),env);
+ env.drawArtifactLabels(ctx,170,250,7,[0],false,'trace');
+ assert.ok(marks.includes('👁 blink ×2'));
+ assert.ok(canvas.title.includes('60 Hz interference'));
+}
+// Playback must remain visible with both BLE timestamps ahead of the host
+// and webview time jumps. A frozen snapshot must not keep replaying.
+for(const [latest,clock,tick] of [[100,100,10],[103,100.3,20],[110,95,30],[111,129,40],[112,112,60]]){
+ const end=box.voltagePlaybackEnd(latest,clock,tick);
+ assert(end<=latest&&end>=latest-.15);
+}
+assert.strictEqual(box.voltagePlaybackEnd(112,115,2300),null);
+assert.strictEqual(box.voltagePlaybackEnd(112,115,2400),null);
+assert.ok(box.voltagePlaybackEnd(115,115,2500)>114);

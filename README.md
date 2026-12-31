@@ -4,9 +4,11 @@
 
 **[Download the latest Bandstand alpha for Mac](https://andneff.com/bandstand/download)** (Apple Silicon, macOS 14+)
 
-Unzip the download, drag **Bandstand.app** to **Applications** and open it there. For future updates, choose **Bandstand → Check for Updates…**. You choose when to install. [Release notes and checksums](https://github.com/aneff8626/Bandstand/releases/latest)
+Unzip the download, drag **Bandstand.app** to **Applications** and open it there. Bandstand checks for updates automatically when idle. You choose when to install. To check sooner, choose **Bandstand → Check for Updates…**. [Release notes and checksums](https://github.com/aneff8626/Bandstand/releases/latest)
 
-**No headset?** Select **Try synthetic EEG** on Headset. Synthetic recordings demonstrate the interface and stay separate from real sessions. Experimental predictions are for exploration only.
+**New in the 0.4.0 Mac alpha** — Bandstand automatically looks for Muse 2 and Muse S Athena. Use the headset button to switch devices. On Athena, open **Display settings** to explore fNIRS and heart rate. Optical estimates are experimental and can be affected by movement and fit. The Writing Decoder can compare EEG with other available headset signals.
+
+**No headset?** Click **Click to connect headset** and choose **Try synthetic EEG** after a few seconds. Synthetic recordings demonstrate the interface and stay separate from real sessions. Experimental predictions are for exploration only.
 
 ## How the analyses work
 
@@ -24,7 +26,7 @@ All PRs target **`codex/desktop-release`**; releases are cut from it. Work on se
 
 ---
 
-A local macOS desktop app for Muse 2 EEG experiments and exploratory writing-to-EEG semantic retrieval. The self-contained development build is **Bandstand.app** (Apple Silicon, macOS 14+). Unzip the release and open it. The source checkout also supports **Muse Lab.app** and **Launch Muse Lab.command**. Participant data are stored separately.
+A local macOS desktop app for Muse 2 and Muse S Athena EEG experiments and exploratory writing-to-EEG semantic retrieval. The self-contained development build is **Bandstand.app** (Apple Silicon, macOS 14+). Unzip the release and open it. The source checkout also supports **Muse Lab.app** and **Launch Muse Lab.command**. Participant data are stored separately.
 
 A separate clean-Mac and physical-headset check remains required for this development release.
 

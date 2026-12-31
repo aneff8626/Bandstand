@@ -27,12 +27,31 @@ def dispatch(path,body):
     if path=='enrollment':
         from enrollment import enrollment
         return enrollment(body if body else None)
+    if path in ('optics/monitor','optics/spectrum','optics/display'):
+        return engine.optical_preview(path,body)
+    if path=='physiology/display':
+        from athena import physiology
+        now = time.time()
+        with engine.lock:
+            stream = engine.athena if engine.source=='live' else None
+            rows = list(stream.optics) if stream else []
+            moving = bool(stream and now-stream.last_motion < 3)
+        metrics = physiology(rows,now,moving,preferred=body.get('preferred'),include_trace=False,estimate_breaths=False)
+        metrics['time'] = rows[-1][0] if rows else None
+        return metrics
     if path=='bluetooth_native':
         with engine.lock:
-            if body.get('type')=='battery': engine.ingest_battery(body)
+            if body.get('type')=='athena':
+                if engine.source=='live' and engine.live_status.get('athena'):
+                    if engine.athena is None:
+                        from athena import AthenaStream
+                        engine.athena=AthenaStream()
+                    engine.athena.feed(engine,body)
+            elif body.get('type')=='battery': engine.ingest_battery(body)
             elif body.get('type')=='motion': engine.ingest_motion(body)
             elif body.get('type')=='status':
                 engine.live_status=body
+                engine.athena=None
                 if body.get('state') not in ('connected','streaming'):engine.battery=None
                 if engine.source=='live':
                     if body.get('state')=='connecting':
@@ -44,6 +63,9 @@ def dispatch(path,body):
                         if engine.session and engine.session['running']: engine.stop('headset reconnected')
                         engine.assembler=PacketAssembler(engine.ingest); engine.filters=Filters(); engine.notch=Filters(notch_only=True)
                         engine.times.clear(); engine.raw.clear(); engine.filtered.clear(); engine.spectral.clear()
+                        engine.spectrum_regions.clear(); engine._spectrum_cache=None
+                        engine.artifact_regions.clear(); engine.open_artifact_regions.clear(); engine.artifact_region_time=None
+                        engine.quality=[]; engine.band=None
                     engine.status=body
             elif body.get('type')=='packet' and engine.source=='live': engine.assembler.add(body)
         return {}
@@ -56,21 +78,21 @@ def dispatch(path,body):
         from artifact_personalization import request as annotation_request
         return annotation_request(engine,body)
     if path=='developer/live':
-        with engine.lock:return engine.developer.live_results(body.get('id'),body.get('selection'))
+        with engine.lock:return engine.developer.live_results(body.get('id'),body.get('selection'),notch=body.get('notch') is not False)
     if path=='developer/start':
         with engine.lock:
             if engine.personal.current:raise ValueError('Finish the personal activity first.')
             if engine.typing.running:raise ValueError('Stop typing recording first.')
             if not engine.times or time.time()-engine.times[-1]>1: raise ValueError('Connect a live headset first.')
             from artifact_personalization import select_participant
-            return engine.developer.start(body.get('action'),engine.source,bool(engine.session and engine.session['running']),metadata=body.get('participant'),guided=body.get('presentation') if body.get('presentation') in ('identification-v6','identification-v5','identification-v4','grouped-v3') else body.get('presentation')=='guided-v2',reading_seconds=body.get('reading_seconds',0),annotation_profile=select_participant(engine,body.get('participant')))
+            return engine.developer.start(body.get('action'),engine.source,bool(engine.session and engine.session['running']),metadata=body.get('participant'),guided=body.get('presentation') if body.get('presentation') in ('identification-v6','identification-v5','identification-v4','grouped-v3') else body.get('presentation')=='guided-v2',reading_seconds=body.get('reading_seconds',0),annotation_profile=select_participant(engine,body.get('participant')),athena=engine.athena is not None)
     if path=='developer/cue':
         with engine.lock: return engine.developer.cue(body)
     if path=='developer/stop':
         with engine.lock: return engine.developer.finish(cancel=(body or {}).get('cancel',engine.developer.current is not None and engine.developer.current['action']!='free_recording'))
     if path=='clock': return {'time':time.time()}
     if path=='bootstrap': return {'token':TOKEN,**engine.catalog()}
-    if path=='state': return engine.snapshot()
+    if path=='state': return engine.snapshot(body.get('preview'))
     if path=='source': engine.switch_source(body['source']); return {'ok':True}
     if path=='speller':
         from speller import request

@@ -51,9 +51,6 @@
 .display-filter-controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:12px 0}
 .display-filter-controls input[type=number]{width:85px}
 .display-filter-controls input[type=checkbox]{width:auto}
-#contactReadout button{text-align:left;cursor:pointer}
-#contactReadout .trace-hidden{opacity:.5;border-style:dashed}
-#contactReadout .trace-hidden strong{text-decoration:line-through}
 #headsetSetup #signalPanel .panel-heading{flex-wrap:wrap}
 #headsetSetup #signalPanel>p{display:block}
 #headsetSetup .contact-summary{flex-direction:column;gap:5px}
@@ -270,14 +267,13 @@ body.journey-theme #eegDock{display:none;position:static;inset:auto;width:82px;f
 #headsetDisplaySettings input[type=number]{width:100%;box-sizing:border-box}
 @media(max-width:520px){.trace-and-settings.settings-open{grid-template-columns:minmax(150px,1fr) 160px;gap:8px}#headsetDisplaySettings{padding:8px;font-size:12px}}
 
-.contact-card>button{padding:0;border:0;background:transparent;color:inherit;font-size:inherit;font-weight:700;text-align:left;cursor:pointer}.contact-card.trace-hidden>button{text-decoration:line-through;opacity:.6}
 
 .live-view-tabs{display:flex;gap:6px;margin:12px 0}.live-view-tabs [aria-pressed=true]{background:#dce8f2;border-color:#6d8da9}.spectrum-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.spectrum-controls label{display:flex;align-items:center;gap:6px;font-size:12px}.spectrum-controls select{width:auto}.spectrum-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.spectral-hidden{display:none!important}@media(max-width:750px){.spectrum-grid{grid-template-columns:minmax(0,1fr)}}
 
 /* Compact, readable channel contact controls. */
 body.journey-theme #headsetSetup #contactReadout{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:6px 0}
 body.journey-theme #contactReadout .contact-card{padding:6px 9px;gap:2px;border-radius:5px;font-size:10px;grid-template-columns:auto 1fr;align-items:center}
-body.journey-theme #contactReadout .contact-card>button{background:transparent!important;border:0!important;padding:0!important;margin:0;font-size:11px;min-height:0;text-align:left}
+body.journey-theme #contactReadout .contact-card>b{font-size:11px;text-align:left}
 #contactReadout .contact-card>span{font-size:10px;text-align:right}
 #contactReadout .contact-card>small{grid-column:1/-1;font-size:9px}
 @media(max-width:640px){body.journey-theme #headsetSetup #contactReadout{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -551,7 +547,8 @@ body[data-journey-step=summary][data-results-section=combined] #combinedProvisio
 #savedResultsBrowser .results-filters select{min-width:190px;max-width:none;flex:1 1 190px}#savedResultsBrowser .results-filters select[aria-label="Recording quality"]{min-width:230px;flex-basis:230px}
 
 /* Journey step bar: one colour per step, numbered badges and progress connectors. */
-#journeySteps [data-step=headset]{--step:#0b7a70;--step-deep:#085e57;--step-soft:#e2f5f2;--step-glow:rgba(11,122,112,.28)}#journeySteps [data-step=choose]{--step:#6342cf;--step-deep:#4c2fae;--step-soft:#eeeafd;--step-glow:rgba(99,66,207,.28)}#journeySteps [data-step=setup]{--step:#b45309;--step-deep:#8f4007;--step-soft:#fdf0dc;--step-glow:rgba(180,83,9,.26)}#journeySteps [data-step=run]{--step:#c42a4b;--step-deep:#9e1f3b;--step-soft:#fde7ec;--step-glow:rgba(196,42,75,.28)}#journeySteps [data-step=summary]{--step:#2459c9;--step-deep:#1b44a0;--step-soft:#e4edfd;--step-glow:rgba(36,89,201,.28)}
+:root{--headset:#0b7a70;--headset-dark:#085e57;--headset-soft:#e2f5f2;--headset-line:#a6d2ca}
+#journeySteps [data-step=headset]{--step:var(--headset);--step-deep:var(--headset-dark);--step-soft:var(--headset-soft);--step-glow:rgba(11,122,112,.28)}#journeySteps [data-step=choose]{--step:#6342cf;--step-deep:#4c2fae;--step-soft:#eeeafd;--step-glow:rgba(99,66,207,.28)}#journeySteps [data-step=setup]{--step:#b45309;--step-deep:#8f4007;--step-soft:#fdf0dc;--step-glow:rgba(180,83,9,.26)}#journeySteps [data-step=run]{--step:#c42a4b;--step-deep:#9e1f3b;--step-soft:#fde7ec;--step-glow:rgba(196,42,75,.28)}#journeySteps [data-step=summary]{--step:#2459c9;--step-deep:#1b44a0;--step-soft:#e4edfd;--step-glow:rgba(36,89,201,.28)}
 body.journey-theme #journeyHeader{box-shadow:0 10px 26px -20px rgba(31,52,77,.4)}body.journey-theme #journeyAccount button{border-radius:999px;padding-left:16px;padding-right:16px;font-weight:600}#journeyHeader::before{content:'';position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,#0b7a70,#6342cf 30%,#b45309 55%,#c42a4b 78%,#2459c9);pointer-events:none}
 body.journey-theme #journeySteps button{height:38px;gap:8px;padding:0 15px 0 5px;border:1px solid #dde4ec!important;border-radius:999px;background:#fff!important;color:#2b4258!important;font-size:13px;font-weight:600;box-shadow:0 1px 2px rgba(31,52,77,.06);opacity:1;transition:background-color .15s,border-color .15s,box-shadow .15s,transform .15s}
 #journeySteps .step-number{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--step-soft);color:var(--step-deep);font-size:12px;font-weight:750;font-variant-numeric:tabular-nums;transition:background-color .15s,color .15s}
@@ -745,13 +742,8 @@ body.journey-theme #headsetSetup>.connection{position:static;display:flex;justif
 #displayFilterNote:empty{display:none}
 #headsetDisplaySettings .motion-help-link{border:0;padding:0;background:none;text-decoration:underline;text-underline-offset:3px;font-size:12px;font-weight:400;color:inherit;border-radius:0}
 #spectrumAdvanced{border:0;padding:0;margin-top:12px}
-#spectrumAdvanced>summary{font-size:12px;cursor:pointer;padding:5px 0}
-#spectrumOptions .spectrum-controls{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:8px 0}
-#spectrumOptions label{display:flex;justify-content:space-between;align-items:center;font-size:12px;gap:6px}
-#spectrumOptions select{padding:5px;max-width:155px}
-#spectrumOptions button:not(.info-dot){font-size:12px;padding:7px}
 .display-settings-collapse{position:absolute;right:calc(280px + 3px);top:50%;transform:translateY(-50%);width:25px;height:48px;padding:0!important;z-index:2;font-size:26px;border-radius:14px;background:#e8eff6;border:1px solid #cbd9e6;color:#315b7c;box-shadow:0 1px 4px #29455b15}
-@media(max-width:520px){.trace-and-settings.settings-open{column-gap:22px}.display-settings-collapse{right:162px;width:22px}#headsetDisplaySettings{padding:6px}#headsetDisplaySettings .display-filter-controls label{flex-wrap:wrap}#spectrumOptions label{flex-wrap:wrap}}
+@media(max-width:520px){.trace-and-settings.settings-open{column-gap:22px}.display-settings-collapse{right:162px;width:22px}#headsetDisplaySettings{padding:6px}#headsetDisplaySettings .display-filter-controls label{flex-wrap:wrap}}
 
 /* Unified activity sections and calm, focused feedback. */
 #protocols>.paradigm-scope{justify-content:flex-end;grid-column:1/-1;margin:0 0 14px}
@@ -801,16 +793,22 @@ body.journey-theme #headsetSetup>.connection{position:static;display:flex;justif
 #headsetDisplaySettings{padding:0 12px 12px}
 #headsetDisplaySettings .display-settings-section{margin:0 0 18px;padding:0;border:0}
 #headsetDisplaySettings h3{font-size:13px;font-weight:600;line-height:1.4;margin:0 0 8px;padding:0;border:0}
-#headsetDisplaySettings .settings-help-label{display:inline;padding:0!important;margin:0;width:auto;height:auto;border:0!important;border-radius:0;background:transparent!important;box-shadow:none;font:inherit;color:inherit;text-decoration:underline;text-decoration-color:#a6b6c5;text-underline-offset:3px;text-align:left;cursor:pointer}
+#headsetDisplaySettings .settings-help-label{display:inline;padding:0!important;margin:0;width:auto;height:auto;border:0!important;border-radius:0;background:transparent!important;box-shadow:none;font:inherit;color:inherit;text-decoration:none;text-align:left;cursor:help}
 #headsetDisplaySettings .setting-switch,#headsetDisplaySettings .display-filter-controls label{display:flex;align-items:center;justify-content:flex-start;gap:8px;font-size:12px;font-weight:400;line-height:1.4;min-height:28px;margin:0;padding:0;border:0}
 #headsetDisplaySettings input[type=checkbox]{width:14px;height:14px;flex:0 0 14px;margin:0;padding:0}
 #headsetDisplaySettings .display-filter-controls{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;border:0;background:transparent}
 #headsetDisplaySettings .display-filter-controls input[type=number]{width:64px;min-height:28px;margin:0 0 0 auto;padding:4px 6px}
 #headsetDisplaySettings #spectrumAdvanced{margin:0;padding:0}
-#headsetDisplaySettings #spectrumOptions .spectrum-controls{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin:0;padding:0}
+#headsetDisplaySettings #spectrumSettings{margin:0 0 10px}
+#headsetDisplaySettings #spectrumSettings h3{margin:0 0 4px}
+#headsetDisplaySettings #spectrumOptions{flex-wrap:wrap;gap:4px;margin-left:11px;padding-left:11px;border-left:1px solid #c8d4df}
+#headsetDisplaySettings #spectrumOptions select{width:102px}
+#headsetDisplaySettings #spectrumGrouping input{width:14px;height:14px;flex:0 0 14px;margin:0;accent-color:var(--headset)}
+#headsetDisplaySettings #spectrumGrouping label{cursor:pointer}
+#headsetDisplaySettings #spectrumGrouping label:has(:checked){font-weight:550;color:var(--headset-dark)}
+#headsetDisplaySettings #groupElectrodes{font-weight:500}
 #headsetDisplaySettings .spectrum-setting-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;font-size:12px}
 #headsetDisplaySettings .spectrum-setting-row select{min-width:0;max-width:155px;margin:0;padding:4px 6px;min-height:28px;font:inherit}
-#headsetDisplaySettings #bandGrouping{margin:2px 0 0;padding:6px 8px;font-size:12px}
 @media(max-width:700px){.headset-display-header{gap:14px}.display-settings-heading{flex-basis:220px}.trace-and-settings.settings-open{grid-template-columns:minmax(180px,1fr) 220px;column-gap:22px}.display-settings-collapse{right:223px}}
 @media(max-width:520px){.headset-display-header{gap:8px}.display-settings-heading{flex-basis:160px}.trace-and-settings.settings-open{grid-template-columns:minmax(130px,1fr) 160px;column-gap:16px}#headsetDisplaySettings{padding:0 4px 8px}.display-settings-collapse{right:162px}.headset-display-header .live-view-tabs button{font-size:12px;padding:6px}#headsetDisplaySettings .spectrum-setting-row{flex-wrap:wrap}#headsetDisplaySettings .spectrum-setting-row select{width:100%;max-width:none}}
 
@@ -1512,3 +1510,186 @@ body.journey-theme[data-journey-step=summary] #channelERPs .electrode-result{min
 }
 
 .ersp-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ersp-controls select{width:auto;max-width:220px}.ersp-controls label{display:flex;align-items:center;gap:6px;font-size:12px}.ersp-controls input[type=checkbox]{width:auto}.ersp-controls input[type=number]{width:72px}.ersp-electrode{min-width:0}.ersp-electrode canvas{display:block;width:100%}.ersp-electrode h3{font-size:17px}.ersp-electrode p,.ersp-electrode h4{font-size:12px;margin:12px 0 6px}#resultSpectralSwitch{margin:16px 0}.ersp-controls button{font-size:12px;padding:8px 12px}
+
+/* Use the Results plot selector and disclosure styling on the headset. */
+body.journey-theme .headset-display-header .results-plot-modes{display:flex;gap:5px;align-items:center;justify-content:flex-end;margin-left:auto}
+body.journey-theme .headset-display-header .results-plot-modes button{border-radius:18px!important;padding:8px 14px!important;font-size:13px;box-shadow:none!important}
+body.journey-theme .headset-display-header .results-plot-modes button[aria-pressed=true]{background:var(--headset)!important;border-color:var(--headset)!important;color:white!important;font-weight:700}
+body.journey-theme .headset-display-header .results-plot-modes button[aria-pressed=false]{background:var(--headset-soft)!important;color:var(--headset-dark)!important;border-color:var(--headset-line)!important}
+body.journey-theme #headsetDisplayToggle{font-size:13px;font-weight:600;color:var(--headset-dark)!important;background:none!important;box-shadow:none!important;border:0!important;padding:7px 12px!important;white-space:nowrap}
+body.journey-theme #headsetDisplayToggle:hover{color:var(--headset)!important;text-decoration:underline}
+#headsetDisplayToggle[aria-expanded=true]:after{content:'';display:block;width:70%;margin:9px auto 0;border-bottom:1px solid var(--headset-line)}
+.headset-display-header .display-settings-heading{flex-basis:auto}
+.headset-display-header:has([aria-expanded=true]) .display-settings-heading{flex-basis:min(280px,36%)}
+#headsetDisplaySettings #opticsSetting[hidden],#opticsPanel[hidden],#opticsTrace[hidden]{display:none!important}
+/* Draw one divider only between visible groups, including the motion canvas. */
+.trace-column > .sensor-divider{display:none;width:80%;height:2px;margin:15px auto;border-radius:2px;background:#a5dacf}
+.trace-column > :is(#eegLabel,#opticsPanel,#physiologyPanel,#motionTrace):not([hidden]) ~ .sensor-divider:has(+ :not([hidden])){display:block}
+#opticsPanel{margin-top:16px;min-width:0}
+.optics-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px}
+
+#opticsPanel small,#opticsStatus{font-size:12px;color:#60748a;margin:3px 0 6px}
+#opticsTrace{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#opticsTrace canvas{display:block;width:100%;min-width:0}
+#opticsPanel{container-type:inline-size}
+@container (max-width:545px){#opticsTrace{grid-template-columns:1fr;gap:6px}}
+@media(max-width:570px){.headset-display-header{flex-wrap:wrap;justify-content:flex-end;gap:6px}}
+
+#headsetDisplaySettings #physiologySetting[hidden],#physiologyPanel[hidden],#pulseTrace[hidden]{display:none!important}
+#physiologyPanel{margin-top:16px;min-width:0}
+#physiologyPanel small{font-size:12px;color:#60748a;margin:3px 0 6px}
+#pulseTrace{display:block;width:100%;height:124px}
+.pulse-metrics{display:flex;flex-wrap:wrap;gap:5px 24px;font-size:13px;color:#60748a;margin:6px 0}
+.pulse-metrics b{color:#a43057;font-variant-numeric:tabular-nums}
+
+#spectrumLegend{display:flex;flex-wrap:wrap;gap:2px 12px;margin:0 0 3px 42px}
+#spectrumLegend button{background:transparent!important;border:0;box-shadow:none;padding:5px 6px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+#spectrumLegend button:hover,#spectrumLegend button:focus-visible{background:#758aa514!important}
+#spectrumLegend button[aria-pressed="false"]{text-decoration:line-through;text-decoration-thickness:1.5px;opacity:.62}
+#spectrumStatus{margin:0 0 4px 48px;font-size:12px}
+#signalDiagnostics{white-space:pre-line}
+
+#writingCaptureNote{font-size:13px;line-height:1.4;margin-top:6px;color:#8c4c14}
+#writingUseEditor{margin:8px 0 0;padding:6px 12px;font-size:13px}
+
+/* Headset signal selectors and native-rate optical views */
+#headsetDisplaySettings #signalSwitches{display:grid;gap:2px;margin:0 0 12px}
+#signalSwitches .setting-switch{margin:0}
+#headsetDisplaySettings #signalSwitches .settings-help-label{font-size:12px;font-weight:400}
+#headsetDisplaySettings .spectrum-setting-row select{max-width:125px}
+#headsetDisplaySettings [hidden],.headset-display-header .live-view-tabs[hidden],.headset-display-header [data-view][hidden],#signalPanel .trace-column [hidden],#signalPanel .trace-column #trace[hidden],#signalPanel .trace-column #traceScaleLabel[hidden],#signalPanel .artifact-key[hidden]{display:none!important}
+#signalPanel .signal-source,#opticsPanel .signal-source,#physiologyPanel .signal-source{display:block;font-size:10px;font-weight:650;letter-spacing:.04em;color:#526983;line-height:1.4;margin:2px 0 3px}
+#signalPanel #opticsStatus{font-size:11px}
+#physiologyPanel .pulse-metrics{align-items:center;gap:3px 18px}
+#opticsPanel .optics-header{margin-bottom:3px}
+#signalPanel #pulseTrace{height:126px}
+/* Athena processing steps and compact physiology signals */
+#signalSwitches .sensor-children{border-left:1px solid #c8d4df;padding-left:11px;margin:1px 0 6px 11px}
+#signalSwitches .sensor-children .setting-switch,#signalSwitches .sensor-children summary{font-size:12px;line-height:1.3;min-height:25px}
+#signalSwitches .sensor-children summary{color:#60748a;cursor:pointer;padding:4px 0}
+#nirsSteps{display:flex;align-items:center;gap:12px;flex-wrap:wrap;row-gap:5px;margin:4px 0 9px}
+#nirsSteps button{position:relative;border:1px solid var(--headset-line);color:var(--headset-dark);font-size:11px;font-weight:550;padding:3px 9px 3px 4px;border-radius:30px;display:flex;align-items:center;gap:5px;background:white;min-height:0;line-height:1.25}
+#nirsSteps button span{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;color:white;background:var(--headset);font-size:10px;font-weight:650}
+body.journey-theme #nirsSteps button[aria-pressed=true]{color:white!important;background:var(--headset)!important;border-color:var(--headset)!important}
+.headset-display-header:has(#headsetViews[hidden]) .display-settings-heading{margin-left:auto}
+#nirsSteps button[aria-pressed=true] span{background:white;color:var(--headset)}
+#nirsSteps button:hover{box-shadow:0 0 0 2px #0b7a7028}
+#nirsSteps button:not([hidden])~button:before{content:"";height:2px;width:10px;background:var(--headset-line);position:absolute;right:calc(100% + 2px)}
+#physiologyPanel .pulse-metrics{gap:6px 11px;color:#2a4058;margin:6px 0 2px}
+#physiologyPanel .pulse-metrics b{font-size:15px;margin-left:auto;color:#0e786e}
+#physiologyPanel .pulse-metrics small{margin:0;font-size:11px}
+#respMetric .pulse-metrics b{color:#704ab0}
+#signalPanel #physiologyPanel canvas{display:block;width:100%;height:108px}
+#signalPanel #physiologyPanel section{padding:5px 0}
+#physiologyPanel #pulseRate.poor{color:#bd3347}
+/* Persistent physiology and raw sensor inspection */
+body.journey-theme #nirsSteps .nirs-help{display:inline-grid;place-items:center;box-sizing:border-box;min-height:0;min-width:15px;width:15px;height:15px;padding:0!important;border-radius:50%!important;font-size:10px;line-height:1;font-weight:600;background:transparent!important;color:var(--headset-dark)!important;border:1px solid var(--headset-line)!important}
+body.journey-theme #nirsSteps .nirs-help:hover{background:var(--headset-soft)!important;color:var(--headset-dark)!important}
+#physiologyPanel #pulseRate.pending{font-size:12px;font-weight:500;line-height:1.35;text-align:right}
+#physiologyPanel #pulseRate.pending:not(.poor){color:#60748a}
+#signalPanel #physiologyPanel .pulse-metrics{min-height:21px}
+#rawSensors{min-width:0;margin:12px 0 4px;container-type:inline-size}
+#rawSensors canvas{display:block;width:100%;min-width:0}
+#rawOpticsKey{display:block;font-size:11px;color:#61758c;margin:10px 0 6px}
+#rawOptics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@container (max-width:545px){#rawOptics{grid-template-columns:1fr}}
+
+/* Headset controls share the navigation step's green. Keep signal and warning colors independent. */
+body.journey-theme #headsetDisplaySettings input[type=checkbox]{accent-color:var(--headset)}
+body.journey-theme #headsetDisplaySettings .settings-help-label{color:inherit!important;text-decoration:none!important;cursor:help}
+body.journey-theme #journeyHeader #connectMuse:not(:disabled),
+body.journey-theme #headsetViews button[aria-pressed=false]:hover{color:white!important;background:var(--headset)!important;border-color:var(--headset)!important}
+body.journey-theme #journeyHeader #disconnectMuse,
+body.journey-theme #signalPanel .display-settings-collapse{color:var(--headset-dark)!important;background:var(--headset-soft)!important;border-color:var(--headset-line)!important}
+body.journey-theme #headsetViews button:focus-visible,#nirsSteps button:focus-visible,#headsetDisplayToggle:focus-visible{outline:2px solid var(--headset-dark);outline-offset:3px}
+
+#headsetDisplaySettings #physChoices .disabled-sensor{color:#74787d;cursor:default}
+#headsetDisplaySettings #physChoices .disabled-sensor input{filter:grayscale(1)}
+#headsetDisplaySettings #physChoices .disabled-sensor .settings-help-label{color:inherit!important;text-decoration-color:currentColor}
+#nirsSteps button.nirs-help:before{display:none}
+#nirsSteps button.nirs-help{margin-left:-5px}
+
+#headsetDisplaySettings #eegFilterSection h3{margin:4px 0 3px;font-size:12px}
+#headsetDisplaySettings #eegFilterSection .display-filter-controls{gap:2px}
+#headsetDisplaySettings #eegFilterSection .display-filter-controls label{min-height:25px}
+#headsetDisplaySettings #eegFilterSection .contact-estimate{font-size:11px;color:#62768a}
+#headsetDisplaySettings #eegFilterSection #displayFilterNote:empty{display:none}
+
+/* One connection control immediately before the battery map. */
+body.journey-theme #headsetSetup>.connection,body.journey-theme #journeyHeader #sourceControl [hidden]{display:none!important}
+#sourceControl{position:relative;flex:none}
+/* Keep the click target and battery map stationary throughout discovery. */
+body.journey-theme #journeyHeader #connectMuse{display:flex;align-items:center;justify-content:center;width:196px;height:34px;cursor:pointer;background:var(--headset-soft)!important;border:1px solid var(--headset-line)!important;color:var(--headset-dark)!important;box-shadow:none;padding:0 8px;border-radius:9px;font-size:12px;line-height:15px;white-space:normal}
+#journeyHeader #connectMuse.connection-loading::before{flex:none;width:26px;height:12px;margin-right:6px;-webkit-mask-size:52px 12px;mask-size:52px 12px}
+body.journey-theme #journeyHeader #connectMuse:is(:hover,[aria-expanded=true]){border-color:var(--headset)!important}
+#sourceActions{position:absolute;top:calc(100% + 6px);right:0;z-index:30;display:grid;gap:6px;background:var(--white,#fff);border:1px solid var(--headset-line);box-shadow:0 6px 20px #233d571a;border-radius:10px;padding:8px;width:max-content;max-width:min(230px,80vw)}
+#sourceNote{color:#526c86;font-size:12px;line-height:1.45;padding:3px 5px;white-space:normal}
+body.journey-theme #journeyHeader #sourceActions button{display:block;text-align:center;width:100%;padding:7px 10px;border-radius:7px;font-size:12px}
+#journeyHeader #dockSignal .head-outline{stroke:var(--headset);fill:#ddf4ed;stroke-width:2}
+#journeyHeader #dockSignal .head-band{stroke:var(--headset);stroke-width:6}
+@media(max-width:1220px){
+ body.journey-theme #journeyHeader{flex-wrap:wrap;gap:6px 10px;padding:6px 12px}
+ body.journey-theme #journeySteps{order:3;flex-basis:100%;overflow-x:auto}
+ #journeyHeader #sourceControl{margin-left:auto}
+ #journeyHeader #journeyAccount{margin-left:0}
+ body.journey-theme>main{padding-top:calc(var(--journey-header-height,132px) + 10px)}
+}
+@media(max-width:640px){
+ #journeyHeader .journey-brand{font-size:0;gap:0}
+ #journeyHeader .journey-brand img{width:30px;height:30px}
+ body.journey-theme #journeyHeader #connectMuse{width:clamp(112px,34vw,196px);height:42px;line-height:13px;font-size:11px;padding:0 4px}
+ #journeyHeader #connectMuse.connection-loading::before{display:none}
+ #sourceActions{right:auto;left:0}
+}
+#headsetDisplayToggle .settings-direction{display:inline-block;width:12px;font-size:22px;font-weight:500;line-height:0;vertical-align:-2px;margin-left:7px}
+#signalPanel .trace-column{container-type:inline-size}
+body.journey-theme #headsetSetup .trace-column #contactReadout{margin:0 0 12px;grid-template-columns:repeat(4,minmax(0,1fr))}
+@container (max-width:860px){body.journey-theme #headsetSetup .trace-column #contactReadout{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:420px){body.journey-theme #headsetSetup .trace-column #contactReadout{grid-template-columns:1fr}}
+body.journey-theme #headsetSetup .trace-column #contactReadout[hidden]{display:none!important}
+#signalPanel .voltage-footer{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+#signalPanel .voltage-footer .artifact-key,#signalPanel .voltage-footer #traceScaleLabel{font-size:11px;line-height:1.5;margin:4px 0 0;color:#63768b}
+#signalPanel .voltage-footer #traceScaleLabel{margin-left:auto}
+
+.voltage-plot{position:relative}
+.voltage-plot:has(#trace[hidden]){display:none}
+#signalPanel .voltage-plot #traceEmpty{bottom:auto;top:50%}
+/* Reserve room for “💢 Speech-related artifact excluded” even on a clean frame.
+   A new caption must never move a click target or push a neighbour to another row. */
+#spectrumLegend button{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-content:end;gap:2px;box-sizing:border-box;flex:0 0 16.5em;min-width:0}
+#spectrumLegend .spectrum-cause{color:#b63540;font-size:10px;line-height:15px;height:15px;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#liveSpectrum .spectrum-key{color:#63768b;margin:4px 0 0;font-size:11px;line-height:1.5}
+
+/* Match drawTrace's 25 px time axis and 18 px annotation strip per row. */
+#voltageChannels{position:absolute;inset:0 0 25px;display:grid;grid-auto-rows:1fr;pointer-events:none}
+body.journey-theme #voltageChannels button{
+ align-self:center;justify-self:start;pointer-events:auto;cursor:pointer;
+ width:40px;height:36px;min-width:0;min-height:0;margin:0;transform:translateY(9px);
+ display:flex;align-items:center;justify-content:flex-start;
+ border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;
+ padding:0!important;color:#647d73!important;font:400 9px/11px -apple-system,sans-serif;text-align:left;
+}
+#voltageChannels span{width:40px;white-space:normal}
+body.journey-theme #voltageChannels button[aria-pressed=false]{
+ width:100%;height:100%;transform:none;padding-top:18px!important;
+ text-decoration:line-through;opacity:.62
+}
+body.journey-theme #voltageChannels button:is(:hover,:focus-visible){color:var(--headset-dark)!important;opacity:1}
+#voltageChannels button:hover span{font-weight:600}
+#voltageChannels button:focus-visible{outline:1px solid var(--headset);outline-offset:1px}
+/* macOS supplies rotated system hands at document load. */
+:root{
+ --axis-x-grab:grab;
+ --axis-x-grabbing:grabbing;
+}
+
+/* Headset hints sit outside the scrolling panel and never resize the plots. */
+body.journey-theme #headsetDisplaySettings .hint-active:not(.disabled-sensor){color:#07594e!important}
+#headsetHint{position:fixed;z-index:9000;width:min(284px,calc(100vw - 16px));max-height:min(420px,calc(100vh - 16px));overflow:auto;padding:13px 16px;background:#fff;color:#24425a;border:1px solid #c6e0db;border-radius:12px;box-shadow:0 6px 24px #183f5321;font-size:13px;line-height:1.45;box-sizing:border-box}
+#headsetHint.expanded{width:min(356px,calc(100vw - 16px))}
+#headsetHint strong,#headsetHint h3{color:#116b61;font-size:14px}
+#headsetHint p{font-size:13px;line-height:1.45;margin:5px 0 0;color:inherit}
+#headsetHint small{display:block;margin-top:9px;font-size:11px;color:#506b75;background:linear-gradient(#e3efed,#e3efed) bottom/100% 2px no-repeat}
+#headsetHint small::after{content:"";display:block;height:2px;background:#168573;margin-top:5px;transform-origin:left;animation:headset-hint-wait 4s linear both}
+@keyframes headset-hint-wait{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media(prefers-reduced-motion:reduce){#headsetHint small::after{animation:none}}

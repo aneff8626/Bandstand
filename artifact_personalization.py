@@ -70,7 +70,7 @@ def metric(actual,predicted):
 def default_hit(target,events):
  names=' '.join(e['label'].lower() for e in events)
  if target=='blink':return 'probable blink' in names
- if target=='horizontal':return 'horizontal saccade' in names
+ if target=='horizontal':return 'horizontal saccade' in names or 'horizontal eye movement' in names
  # Generic blink/vertical unresolved does not correctly name vertical movement.
  if target=='vertical':return 'vertical eye movement' in names
  if target in ('jaw','smile','speech','tongue'):return 'muscle' in names
@@ -83,7 +83,45 @@ def supported_prediction(target,model,vector,events):
  # A small personal calibration may refine an independently detected ocular
  # transient; it must not turn ordinary background drift into a new blink.
  if target in ('blink','horizontal','vertical') and not ocular_proposals(events):return False
+ if target=='blink' and any(default_hit(axis,events) for axis in EYE_AXES):return False
  return score(model,vector)>0
+
+EYE_AXES=('horizontal','vertical')
+
+def motion_lookup(samples):
+ """Replay the live half-second motion veto using only samples already received."""
+ sensors={}
+ for name in ('acc','gyro'):
+  rows=[(v.get('sample_end',v['received'])-(2-i)/52,v['received'],xyz) for v in samples
+        if v.get('sensor')==name for i,xyz in enumerate(v.get('values',[]))]
+  if rows:
+   sensors[name]=(np.array([r[0] for r in rows]),np.array([r[1] for r in rows]),np.array([r[2] for r in rows]))
+ def motion(at):
+  for name,(timestamps,received,values) in sensors.items():
+   v=values[(timestamps>at-.5)&(timestamps<=at)&(received<=at)]
+   if len(v)<6:continue
+   energy=np.mean(np.sum((v-v.mean(0) if name=='acc' else v)**2,axis=1))
+   if energy>(.035 if name=='acc' else 8)**2:return {'moving':True}
+  return {'moving':False}
+ return motion
+
+def fit_eye_limit(target,observations):
+ """Learn an amplitude floor only for morphology-supported events.
+ Each trial contributes one maximum, including quiet and off-axis controls.
+ A weak calibration cannot remove an existing default detection.
+ """
+ from live_artifacts import AXIS_FLOORS,AXIS_LIMITS
+ def peak(o):return max(w.get('axes',{}).get(target,0.) for w in o['windows'])
+ pos=[peak(o) for o in observations if o['actual'] and peak(o)>0]
+ neg=[peak(o) for o in observations if not o['actual']]
+ if len(pos)<2 or not neg:return AXIS_LIMITS[target]
+ limit=max(AXIS_FLOORS[target],.65*float(np.median(pos)),1.1*max(neg))
+ return min(AXIS_LIMITS[target],limit)
+
+def eye_prediction(target,o,limit):
+ from live_artifacts import axis_hit
+ return any(axis_hit(target,w.get('axes',{}).get(target,0.),{target:limit})
+            or default_hit(target,[{'label':s} for s in w['default']]) for w in o['windows'])
 
 def extract(path):
  from live_artifacts import detect_events
@@ -92,33 +130,60 @@ def extract(path):
  with np.load(data,allow_pickle=False) as d:t=d['times'];x=d['raw']
  obs={c['index']:c['displayed_at'] for c in r.get('displayed_cues',[]) if isinstance(c.get('displayed_at'),(float,int))};rows=[];excluded=0
  cues=r.get('cues',[])
+ motion=motion_lookup(read_json(path.with_suffix('.motion.json')) or [])
+ athena=r.get('athena',False)
+ clip=724.9 if athena else 995.
  for i,c in enumerate(cues):
   target=family(c.get('action') or r.get('requested_action') or r.get('action',''))
   if not target or not c.get('active') or not c.get('transition',True):continue
   at=obs.get(c['index'])
-  if at is None or abs(at-c['onset'])>.25:excluded+=1;continue
+  if at is None or not np.isfinite(at) or abs(at-c['onset'])>.25:excluded+=1;continue
   # No quiet sample may overlap a previous active/return transition. A .75s
   # guard after return avoids teaching the model that return saccades are quiet.
   previous=[q for j,q in enumerate(cues[:i]) if q.get('transition') or (j>0 and not q.get('active') and cues[j-1].get('active'))]
   last=previous[-1] if previous else None
   quiet_start=at-.6
+  if target in EYE_AXES and r.get('presentation')=='grouped-v3':quiet_start=at-1.375
   if last and (last.get('active') or obs.get(last['index'],last['onset'])+.75>quiet_start):excluded+=1;continue
   def window(start):
    a=np.searchsorted(t,start);xx=x[a:a+FS//2];tt=t[a:a+FS//2]
    if not len(tt) or abs(tt[0]-start)>1.75/FS:return None
    f=features(xx,tt)
-   return None if f is None else {'features':f.tolist(),'default':[e['label'] for e in detect_events(xx,tt)]}
-  quiet=window(quiet_start)
+   if f is None or np.max(np.abs(xx))>=clip:return None
+   axes={}
+   events=detect_events(xx,tt,{'clip':clip},athena=athena,motion=motion(tt[-1]),proposals=axes)
+   return {'features':f.tolist(),'default':[e['label'] for e in events],'axes':axes}
   stop=next((obs.get(q['index'],q['onset']) for q in cues[i+1:] if not q.get('active')),at+1.25)
   # Blink's short visual cue ends before the blink itself; retain its recovery.
   end=at+1.25 if target=='blink' else min(at+1.25,stop)
-  positive=[v for offset in np.arange(0,max(0,end-at-.5)+1e-6,.125) if (v:=window(at+offset)) is not None]
-  if not positive or quiet is None:excluded+=1;continue
+  if target in EYE_AXES:
+   # The timeline is predictable. Include anticipatory movements and
+   # compare with equal time during the instructed hold (no transition).
+   # Both intervals precede the return cue. No window crosses groups.
+   if stop-at<1.875 or stop>t[-1]+2/FS:excluded+=1;continue
+   offsets=np.arange(11)/16
+   if r.get('presentation')=='grouped-v3':
+    # Older, unannounced cues have a longer pre-cue rest.
+    positive=[window(at+dt) for dt in offsets]
+    quiet=[window(at-1.375+dt) for dt in offsets]
+   else:
+    positive=[window(at-.375+dt) for dt in offsets]
+    quiet=[window(at+.75+dt) for dt in offsets]
+   if any(w is None for w in positive+quiet):excluded+=1;continue
+  else:
+   quiet=[window(quiet_start)]
+   positive=[v for offset in np.arange(0,max(0,end-at-.5)+1e-6,.125) if (v:=window(at+offset)) is not None]
+   if not positive or quiet[0] is None:excluded+=1;continue
   # One group per repetition, shared across directions. Never split overlapping
   # windows or the paired quiet window between training and testing.
   repetition=c.get('repetition',sum(bool(q.get('active') and q.get('transition',True)) for q in cues[:i])+1)
-  rows.append(dict(session=r['id'],group=f"{r['id']}:{repetition}",target=target,positive=positive,quiet=[quiet]))
+  rows.append(dict(session=r['id'],group=f"{r['id']}:{repetition}",target=target,positive=positive,quiet=quiet))
  return rows,excluded
+
+def source_digest(path):
+ motion=path.with_suffix('.motion.json')
+ return hashlib.sha256(path.read_bytes()+path.with_suffix('.npz').read_bytes()+
+                       (motion.read_bytes() if motion.exists() else b'')).hexdigest()
 
 def evaluate(root,identifier):
  """Called only in the low-priority worker, never in EEG packet handling."""
@@ -135,11 +200,11 @@ def evaluate(root,identifier):
  paths=paths[-40:];rows=[];excluded=0;provenance=[]
  for p in paths:
   rr,n=extract(p);rows.extend(rr);excluded+=n
-  if rr:provenance.append({'id':p.stem,'sha256':hashlib.sha256(p.read_bytes()+p.with_suffix('.npz').read_bytes()).hexdigest()})
+  if rr:provenance.append({'id':p.stem,'sha256':source_digest(p)})
  targets=sorted({family(c.get('action') or record.get('requested_action') or record.get('action','')) for c in record.get('cues',[]) if c.get('active')} - {None})
  if subject:targets=sorted({row['target'] for row in rows})
  result={'id':identifier,'scope':scope,'subject_id':subject,'sessions':len(provenance),'excluded':excluded,'basis':'Cue-based estimates; actions and quiet periods are not independently verified.','evaluation':'Leave-one-session-out when each training split has both classes; otherwise leave-one-repetition-out within session. Quiet periods may contain unnoticed artifacts.','comparisons':{},'candidate':None}
- models={}
+ models={};axis_limits={}
  for target in targets:
   observations=[]
   for row in rows:
@@ -153,15 +218,22 @@ def evaluate(root,identifier):
   for group in sorted({o[splitkey] for o in observations}):
    train=[o for o in observations if o[splitkey]!=group];test=[o for o in observations if o[splitkey]==group]
    if not any(o['actual'] for o in train) or not any(not o['actual'] for o in train):continue
+   if target in EYE_AXES:
+    limit=fit_eye_limit(target,train)
+    for o in test:
+     actual.append(o['actual']);personal.append(eye_prediction(target,o,limit))
+     default.append(any(default_hit(target,[{'label':s} for s in w['default']]) for w in o['windows']))
+    continue
    m=fit([w['features'] for o in train for w in o['windows']],[o['actual'] for o in train for w in o['windows']])
    for o in test:
     actual.append(o['actual']);personal.append(any(supported_prediction(target,m,w['features'],[{'label':s} for s in w['default']]) for w in o['windows']));default.append(any(default_hit(target,[{'label':s} for s in w['default']]) for w in o['windows']))
   old,new=metric(actual,default),metric(actual,personal)
   if new['sensitivity'] is None or new['specificity'] is None:continue
-  models[target]=fit([w['features'] for o in observations for w in o['windows']],[o['actual'] for o in observations for w in o['windows']])
+  if target in EYE_AXES:axis_limits[target]=fit_eye_limit(target,observations)
+  else:models[target]=fit([w['features'] for o in observations for w in o['windows']],[o['actual'] for o in observations for w in o['windows']])
   result['comparisons'][target]=dict(label=LABELS[target],available=True,default=old,personalized=new,split=splitkey,improved=new['balanced_accuracy']>old['balanced_accuracy'])
- if models:
-  model={'method':'local-linear-v1','version':4,'contract':CONTRACT,'scope':scope,'subject_id':subject,'models':models,'provenance':provenance,'trained_at':max((p.stat().st_mtime for p in paths),default=0)}
+ if models or axis_limits:
+  model={'method':'local-linear-v1','version':5,'axis_limits':axis_limits,'contract':CONTRACT,'scope':scope,'subject_id':subject,'models':models,'provenance':provenance,'trained_at':max((p.stat().st_mtime for p in paths),default=0)}
   key=hashlib.sha256(json.dumps(model,sort_keys=True).encode()).hexdigest();result['candidate']=key
   write_json(folder(root)/(key+'.json'),{'model':model,'evaluation':result})
  return result
@@ -170,6 +242,7 @@ def apply_profile(x,t,profile,default_events):
  if profile.get('method')!='local-linear-v1':
   from calibrated_artifacts import classify
   return classify(x,t,profile)
+ if not profile['models']:return default_events
  f=features(x,t)
  if f is None:return default_events
  targets=profile['models'];hits=[key for key,m in targets.items() if supported_prediction(key,m,f,default_events)]
@@ -194,7 +267,7 @@ def activate(root,key):
  for source in model['provenance']:
   if not re.fullmatch(r'[A-Za-z0-9-]{1,100}',source['id']):raise ValueError('Invalid source recording')
   j=Path(root)/'developer'/(source['id']+'.json');n=j.with_suffix('.npz')
-  if not j.exists() or not n.exists() or hashlib.sha256(j.read_bytes()+n.read_bytes()).hexdigest()!=source['sha256']:raise ValueError('Source recording changed or was deleted; evaluate again.')
+  if not j.exists() or not n.exists() or (source_digest(j) if model['version']>=5 else hashlib.sha256(j.read_bytes()+n.read_bytes()).hexdigest())!=source['sha256']:raise ValueError('Source recording changed or was deleted; evaluate again.')
  write_json(p/'active-model.json',model);write_json(p/'active.json',dict(enabled=True,sha256=key,scope=model['scope'],approved_at=time.time()))
  return model
 

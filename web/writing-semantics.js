@@ -33,7 +33,7 @@ function initWritingHierarchy(){
  const session=personalElement('section',undefined,'writing-session');session.id='writingSession';const metrics=personalElement('div');metrics.id='writingSessionMetrics';const preview=personalElement('div');preview.id='writingSessionPreview';session.append(metrics,preview);run.append(session);
  const prediction=document.querySelector('.prediction-panel'),eyebrow=prediction.querySelector('.eyebrow');eyebrow.textContent='Live inference';
  const head=personalElement('div',undefined,'writing-inference-heading');eyebrow.before(head);
- const help=headsetTextHelp('Live inference',[personalElement('p','These categories summarize historical phrases retrieved from EEG. A local vocabulary classifier requires support from at least two distinct matches. Bars show relative match support, not probabilities or validated category accuracy. Your current typing is not a prediction input. While recording, the model also estimates from EEG between keystrokes; accuracy during silent thought has not been established. Visible categories are held for at least 10 seconds. No generative LLM or network request is added.'),personalElement('p','Hide private text conceals the editor, captured excerpts and app names on screen. Recording continues. Broad semantic labels remain visible and may still reveal meaning.')]);eyebrow.remove();head.append(help);
+ const help=headsetTextHelp('Live inference',[personalElement('p','These categories summarize historical phrases retrieved using EEG, prior writing and available headset signals. A local vocabulary classifier requires support from at least two distinct matches. Bars show relative match support, not probabilities or validated category accuracy. Completed phrases can inform the next prediction. The model updates between keystrokes. Accuracy during silent thought has not been established. Visible categories are held for at least 10 seconds. No generative LLM or network request is added.'),personalElement('p','Hide private text conceals the editor, captured excerpts and app names on screen. Recording continues. Broad semantic labels remain visible and may still reveal meaning.')]);eyebrow.remove();head.append(help);
  const activity=personalElement('span',undefined,'writing-eeg-activity');activity.id='writingInferenceActivity';activity.setAttribute('role','status');activity.innerHTML='<svg viewBox="0 0 32 20" aria-hidden="true"><path class="writing-eeg-wave" d="M-80 10H-5l3-7 5 14 4-12 3 5H100"/></svg><span>Not recording</span>';head.append(activity);
  const ranks=personalElement('div',undefined,'writing-semantic-ranks');ranks.id='writingSemanticRanks';prediction.insertBefore(ranks,$('typingPrediction'));
 
@@ -45,6 +45,18 @@ function initWritingHierarchy(){
  const archive=personalElement('details',undefined,'writing-learning-history');archive.append(personalElement('summary','History'),$('typingProgress'),$('typingCounts'));
  const left=personalElement('div',undefined,'writing-inference-column');left.append(prediction,archive);
  const layout=document.querySelector('#writingAnalysis .writing-layout');layout.replaceChildren(left,disclosure);disclosure.open=true;
+ const captureNote=personalElement('div',undefined,'writing-capture-note');
+ captureNote.id='writingCaptureNote';captureNote.setAttribute('role','status');captureNote.hidden=true;
+ const useEditor=personalButton('Save & write in Bandstand',async()=>{
+  if(!state?.typing?.running||state.typing.session?.capture!=='system'||typingStarting||typingStopping||useEditor.disabled)return;
+  useEditor.disabled=true;
+  try{
+   await stopTyping('Switched to the Bandstand editor');
+   if(!state.typing?.running)await startWriting('editor');
+  }catch(e){toast(e.message)}finally{useEditor.disabled=false}
+ });
+ useEditor.id='writingUseEditor';useEditor.hidden=true;
+ metrics.after(captureNote,useEditor);
  $('typingStatus').hidden=true;
  initWritingSetup();
 }
@@ -69,6 +81,29 @@ function writingInferenceStatus(d,signalStale,feed){
  if(!latest?.candidates?.length||age>15||matchAge>35)return {stale:true,note:'Recording · '+(latest?.reason||d.decoder?.reason||'collecting examples for the first inference.'),empty:'Collecting evidence'};
  return {stale:false,note:'',empty:'Unclear'};
 }
+function writingCaptureNotice(d){
+ if(!d.running){
+  return d.session?.stop_reason==='Left the Run tab'?'Saved when you left Run. Start a new recording to capture more writing.':'';
+ }
+ if(d.session?.capture!=='system')return '';
+ const status=d.capture_status||{};
+ const own=status.reason?.startsWith('Use another app');
+ const reason=own?status.last_pause:status.reason;
+ if(status.paused&&reason){
+  const prefix=own?'Last pause · ':'';
+  if(reason.startsWith('Secure input'))return own
+   ?'Secure Input ended. Focus a supported text field in another app to resume.'
+   :'macOS Secure Input is on. Cross-app typing will resume automatically when it clears and you return to a supported text field. You can write here instead.';
+  if(reason.startsWith('Editor not exposed'))return prefix+'This editor didn’t expose a supported text field. Try TextEdit or choose “Write in Bandstand app” in Setup.';
+  if(reason.startsWith('Capture access'))return prefix+'Typing access unavailable. Check Accessibility and Input Monitoring in macOS Settings.';
+  return prefix+reason;
+ }
+ if(!d.capture_preview?.at){
+  return 'Keep Run open and type in a supported text field in another app. Pasted text and dictation don’t count.';
+ }
+ if(!d.session_stats?.words&&!d.pending&&!d.signal_paused)return 'Text received. Type a space, a word and another space to mark a complete word.';
+ return '';
+}
 function renderWritingSemantics(d,feed){
  if(!$('writingSemanticRanks'))return;
  $('writingReturnSetup').hidden=!!d.running;
@@ -82,8 +117,13 @@ function renderWritingSemantics(d,feed){
  if(writingSemanticKey!==key){writingSemanticKey=key;const host=$('writingSemanticRanks');host.replaceChildren();for(const dimension of ['Tone','Topic','Purpose','Perspective','Time focus','Emotion','Work / personal','Work function']){const group=personalElement('section');group.append(personalElement('h3',dimension));const rows=categories[dimension];if(!rows.length)group.append(personalElement('p',status.empty,'semantic-unclear'));for(const [index,row]of rows.entries()){const item=personalElement('div',undefined,'semantic-rank'+(index===0?' leading':'')),label=personalElement('span',row.label),bar=personalElement('span',undefined,'semantic-support');bar.style.setProperty('--support',row.strength);bar.setAttribute('aria-hidden','true');item.append(label,bar);group.append(item)}host.append(group)}}
  $('typingPredictionNote').textContent=status.note;$('typingPredictionNote').hidden=!status.note;
  const stats=d.session_stats||{},session=$('writingSessionMetrics');session.textContent=`${stats.words??0} ${(stats.words??0)===1?'word':'words'}${d.pending?' · '+d.pending+' pending':''} · ${stats.recent_phrases??0} recent usable phrases · ${d.running?Math.floor(Math.max(0,Date.now()/1000-(d.session?.started||Date.now()/1000))/60)+' min':'Not recording'}`;
+ const note=$('writingCaptureNote'),message=writingCaptureNotice(d)||(d.sensor_warning?'Additional sensors unavailable. EEG recording continues.':d.history_warning?'Previous phrase unavailable. Headset inference continues.':'');
+ if(note.textContent!==message)note.textContent=message;
+ note.hidden=!message;
+ $('writingUseEditor').hidden=!(d.running&&d.session?.capture==='system'&&d.capture_status?.paused&&message);
  const preview=$('typingCapturePreview');if(writingPrivate){preview.getAnimations?.().forEach(a=>a.cancel());preview.textContent=d.running?'Private text hidden · recording continues':'Private text hidden';preview.hidden=false}
- const feedback=$('typingStartFeedback');if(feedback)feedback.textContent=d.running?(d.session?.source==='simulation'?'● Recording synthetic EEG':(state?.stale||d.signal_paused)?'● EEG interrupted · will resume automatically':d.capture_status?.paused?'● Recording EEG · typing paused':'● Recording EEG')+' · '+(d.session?.capture==='system'?'Across apps':'In Bandstand'):(d.session?'Saved locally':'Ready');const begin=$('writingBegin');if(begin){begin.disabled=!!d.running||typingStarting;begin.textContent=typingStarting?'Starting…':'Start activity'}
+ else if(d.session?.capture==='system')preview.hidden=!d.running||Boolean(message&&!d.capture_preview?.at);
+ const feedback=$('typingStartFeedback');if(feedback)feedback.textContent=d.running?(d.session?.source==='simulation'?'● Recording synthetic EEG':(state?.stale||d.signal_paused)?'● EEG interrupted · will resume automatically':d.capture_status?.paused?(d.capture_status.reason?.startsWith('Use another app')?'● Recording EEG · waiting for another app':'● Recording EEG · typing paused'):'● Recording EEG')+' · '+(d.session?.capture==='system'?'Across apps':'In Bandstand'):(d.session?'Saved locally':'Ready');const begin=$('writingBegin');if(begin){begin.disabled=!!d.running||typingStarting;begin.textContent=typingStarting?'Starting…':'Start activity'}
 }
 
 // Excerpts stay local; only actual text changes restart the five-second highlight.
@@ -105,7 +145,7 @@ function writingInferenceActivity(d,signalStale,now=Date.now()/1000){
  if(signalStale||d.signal_paused)return {active:false,label:'Waiting for EEG'};
  if(d.session?.source==='simulation')return {active:false,label:'Synthetic EEG'};
  const p=d.prediction;
- if(p?.candidates?.length&&now-(p.generated_at||0)<=15)return {active:true,label:'Updating from EEG',stamp:p.generated_at};
+ if(p?.candidates?.length&&now-(p.generated_at||0)<=15)return {active:true,label:p.inputs?.length>1?'Updating · '+[...new Set(p.inputs.map(k=>({eeg:'EEG',writing:'writing',pulse:'pulse',motion:'motion'})[k]||'fNIRS'))].join(' + '):'Updating from EEG',stamp:p.generated_at};
  return {active:false,label:p?.live?'Waiting for usable EEG':'Collecting training data'};
 }
 function renderWritingInferenceActivity(d,signalStale){

@@ -5,6 +5,12 @@ vm.createContext(c);vm.runInContext(s.slice(s.indexOf('const fixedSpectrumAxes='
 const listeners={},el={style:{},getBoundingClientRect:()=>({left:10,top:20}),addEventListener:(k,f)=>listeners[k]=f,setPointerCapture:()=>{},hasPointerCapture:()=>true,releasePointerCapture:()=>{}};
 c.bindLiveSpectrumScale(el,{l:48,r:500,t:38,b:264,max:100});
 const e=(x,y)=>({clientX:x+10,clientY:y+20,button:0,pointerId:1,preventDefault:()=>{}});
+for(const [point,hover,active] of [[e(20,150),'grab','grabbing'],[e(400,280),'var(--axis-x-grab)','var(--axis-x-grabbing)']]){
+ listeners.pointermove(point);assert.equal(el.style.cursor,hover);
+ listeners.pointerdown(point);assert.equal(el.style.cursor,active);
+ listeners.pointerup(point);assert.equal(el.style.cursor,hover);
+ listeners.pointermove(e(200,150));assert.equal(el.style.cursor,'');
+}
 listeners.pointerdown(e(400,280));listeners.pointermove(e(180,280));listeners.pointerup(e(180,280));
 assert.equal(vm.runInContext('liveSpectrumScale.high',c),128);assert(c.frequencyVisible(90));assert.equal(c.frequencyX(128,0,1270),1270);
 listeners.pointerdown(e(20,150));listeners.pointermove(e(20,50));listeners.pointerup(e(20,50));

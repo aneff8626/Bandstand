@@ -49,11 +49,22 @@ function setupNavigation(){
  const details=[...setup.querySelectorAll(':scope > details')];for(const [i,key]of ['cleaning','timing'].entries()){const d=details[i];d.querySelector('summary').remove();panes[key].append(...d.childNodes);d.remove()}
  panes.notes.append(...notes.childNodes);notes.remove();setup.querySelector('.panel-heading').after(nav);for(const p of Object.values(panes))setup.insertBefore(p,setup.querySelector('.start-row'));nav.firstChild.click();
 }
+function monitorRegions(){
+ const regions=state.artifact_regions||[];
+ return $('spectrumNotch')?.checked===false?regions:regions.filter(r=>!r.mains_only);
+}
+function liveArtifactWarnings(){
+ const active=(state.artifact_regions||[]).filter(r=>r.active);
+ if(!active.length)return [...new Set((state.live_artifacts||[]).map(label=>artifactDescription({label:label.replace(/\*$/,'')})).filter(Boolean))];
+ return [...new Set(artifactCaptions(active,boot.channels).map(artifactDescription).filter(Boolean))];
+}
 function renderArtifacts(){
- for(const q of state.contact||[]){let el=$('contactReadout').querySelector(`[data-channel="${q.channel}"]`);if(!el){el=document.createElement('div');el.dataset.channel=q.channel;el.title=electrodeLabel(q.channel)+' estimated electrode contact';el.append(document.createElement('button'),document.createElement('span'),document.createElement('small'));el.children[0].type='button';el.children[0].onclick=()=>{hiddenTraceChannels.has(q.channel)?hiddenTraceChannels.delete(q.channel):hiddenTraceChannels.add(q.channel);renderArtifacts()};$('contactReadout').append(el)}el.removeAttribute('aria-pressed');el.className=(hiddenTraceChannels.has(q.channel)?'trace-hidden ':'')+'contact-card contact-'+q.level;el.children[0].textContent=electrodeLabel(q.channel);el.children[0].setAttribute('aria-pressed',String(!hiddenTraceChannels.has(q.channel)));el.children[0].title='Show / hide '+q.channel+' trace';el.children[1].textContent=q.state;el.children[2].textContent=q.p2p==null?'—':`${q.p2p.toFixed(0)} µV peak-to-peak`}
+ for(const q of state.contact||[]){let el=$('contactReadout').querySelector(`[data-channel="${q.channel}"]`);if(!el){el=document.createElement('div');el.dataset.channel=q.channel;el.title=electrodeLabel(q.channel)+' estimated electrode contact';el.append(document.createElement('b'),document.createElement('span'),document.createElement('small'));$('contactReadout').append(el)}el.className='contact-card contact-'+q.level;el.children[0].textContent=electrodeLabel(q.channel);const mains=q.level!=='red'&&!['Probable blink','Eye movement','Muscle'].includes(q.state)&&state.artifact_regions?.some(r=>r.active&&r.mains_only&&r.channels.includes(q.channel));
+ if(mains)el.classList.add('contact-yellow');
+ el.children[1].textContent=mains?($('spectrumNotch')?.checked===false?'60 Hz interference':'60 Hz · filtered'):(q.state==='?'?'':q.state);el.children[2].textContent=q.p2p==null?'—':`${q.p2p.toFixed(0)} µV peak-to-peak`}
 
  const m=state.motion;$('motionReadout').textContent=m?.available?`Head motion: ${m.moving?'detected':'below threshold'} · rotation ${m.gyro==null?'—':m.gyro.toFixed(1)+' °/s RMS'} · acceleration variation ${m.acc==null?'—':m.acc.toFixed(3)+' g RMS'}`:'Motion sensors unavailable · EEG alone cannot identify head movement';
- const reasons=state.live_artifacts||[],label=reasons.join(' · ');for(const [panelId,labelId]of [['signalPanel','signalArtifact'],['stageMetrics','stageArtifact']]){const panel=$(panelId);if(!panel)continue;panel.classList.remove('artifact-active');$(labelId).textContent=label;$(labelId).classList.remove('hidden');$(labelId).classList.toggle('artifact-empty',!reasons.length)}$('stageArtifact').classList.add('hidden');$('stageContact').textContent='Keep still · relax your jaw'}
+ const reasons=liveArtifactWarnings(),label=reasons.join(' · ');for(const [panelId,labelId]of [['signalPanel','signalArtifact'],['stageMetrics','stageArtifact']]){const panel=$(panelId);if(!panel)continue;panel.classList.remove('artifact-active');$(labelId).textContent=label;$(labelId).classList.remove('hidden');$(labelId).classList.toggle('artifact-empty',!reasons.length)}$('stageArtifact').classList.add('hidden');$('stageContact').textContent='Keep still · relax your jaw'}
 
 function selectProtocol(p){if(active)return;$('customBuilder')?.remove();$('customTiming')?.remove();$('customConditionLabels')?.remove();if($('advancedSettings'))$('advancedSettings').open=false;protocol=p;$('trialCount').closest('label').hidden=['custom','custom_erp'].includes(p.id);for(const input of document.querySelectorAll('#thresholds input'))input.value=(p.mode==='erp'?(boot.erp_thresholds||boot.thresholds):boot.thresholds)[input.dataset.name];buildProtocols();$('selectedTitle').textContent=p.title;$('protocolDescription').textContent=p.description;$('trialCount').value=p.trials;$('windowStart').value=p.window[0]*(mode==='erp'?1000:1);$('windowEnd').value=p.window[1]*(mode==='erp'?1000:1);$('windowStart').step=$('windowEnd').step=mode==='erp'?'1':'.1';$('metric').disabled=mode!=='erp';$('metric').value='amplitude';$('bandLow').value=p.band?.[0]||8;$('bandHigh').value=p.band?.[1]||13;$('tfBandPreset').value=['8,13','13,20','20,30'].includes([$ ('bandLow').value,$('bandHigh').value].join(','))?[$('bandLow').value,$('bandHigh').value].join(','):'custom';show('bandFields',false);show('customFields',false);show('expertiseFields',p.id==='expertise');show('imageFields',p.id==='faces'||p.id==='expertise');imageStatus();show('bioFields',mode==='bio');$('trialCount').disabled=mode==='bio'||p.id==='disclosure';$('protocolNotes').textContent=p.notes;$('sources').replaceChildren();for(const k of p.source){const a=document.createElement('a');a.href=boot.sources[k].url;a.target='_blank';a.rel='noreferrer';a.textContent=boot.sources[k].title+' ↗';$('sources').append(a)}for(const n of document.querySelectorAll('#electrodes input'))n.checked=p.channels.includes(n.value);updateElectrodeWarning()}
 function updateElectrodeWarning(){show('electrodeWarning',JSON.stringify(chosenChannels())!==JSON.stringify(protocol.channels))}
@@ -62,11 +73,15 @@ function canvas(id){const el=$(id),width=el.clientWidth||600,height=Number(el.da
 function line(ctx,points,color,width=1,alpha=1){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.globalAlpha=alpha;ctx.beginPath();let broken=true;for(const [x,y] of points){if(!Number.isFinite(y)){broken=true;continue}if(broken){ctx.moveTo(x,y);broken=false}else ctx.lineTo(x,y)}ctx.stroke();ctx.globalAlpha=1}
 function text(ctx,s,x,y,color='#829080',size=10){ctx.fillStyle=color;ctx.font=`${size}px -apple-system, sans-serif`;ctx.fillText(s,x,y)}
 function artifactRows(region,indices,avg){return avg?(indices.some(i=>region.channels?.includes(boot.channels[i]))?[0]:[]):indices.flatMap((i,j)=>region.channels?.includes(boot.channels[i])?[j]:[])}
-function drawArtifactRegions(ctx,w,h,end,compact,indices,avg){
+function blinkRegion(r){return r.label==='probable blink'||r.label==='Blink'}
+function visibleArtifact(r){
+ return r.kind==='ocular'||r.offset-r.onset>=.15||blinkRegion(r)||r.label==='signal clipping';
+}
+function drawArtifactRegions(ctx,w,h,end,compact,indices,avg,muted){
  const left=42,right=w-13,toX=t=>left+(t-end+8)*(w-55)/8,rows=indices.length?(avg?1:indices.length):0,rowH=(h-25)/rows;
  ctx.save();ctx.beginPath();ctx.rect(left,0,right-left,h-25);ctx.clip();
- for(const r of state.artifact_regions||[]){if(r.offset-r.onset<.15||r.offset<end-8||r.onset>end)continue;
-  const affected=artifactRows(r,indices,avg);if(!affected.length)continue;
+ for(const r of monitorRegions()){if(!visibleArtifact(r)||r.offset<end-8||r.onset>end)continue;
+  const affected=artifactRows(r,indices,avg).filter(row=>!muted?.has(boot.channels[indices[row]]));if(!affected.length)continue;
   // Separate non-adjacent affected rows so clean rows never receive a box.
   const groups=[];for(const row of affected){const g=groups.at(-1);if(g&&g.at(-1)===row-1)g.push(row);else groups.push([row])}
   for(const g of groups){const x=toX(r.onset),width=Math.max(2,toX(r.offset)-x),top=g[0]*rowH+18,height=g.length*rowH-20;
@@ -86,22 +101,79 @@ function layoutAnnotationLabels(items,left,right,measure){
  edge=right;for(let i=placed.length-1;i>=0;i--){const p=placed[i];p.x=Math.min(p.x,edge-p.width);edge=p.x-gap}
  return {placed,overflow:false};
 }
-function artifactSymbol(r){return r.kind==='ocular'||/blink|saccade|eye/i.test(r.label)?'👁':/muscle|jaw|tongue|head|movement/i.test(r.label)?'💢':'●'}
-function artifactCaption(r){const symbol=artifactSymbol(r);if(/jaw|clench/i.test(r.label))return '💢 jaw clench'+(r.uncertain!==false?'*':'');return symbol==='👁'?symbol+(/horizontal|lateral/i.test(r.label)?' lateral':' vertical/blink'):symbol}
-function drawArtifactLabels(ctx,w,h,end,indices,avg,id){
+function artifactDescription(r){
+ // Keep the cause separate from signal quality. Clipping or a large step
+ // alone cannot establish that the electrode lost contact.
+ if(blinkRegion(r))return 'Probable blink';
+ if(r.mains_only||r.label==='60 Hz interference')return '60 Hz interference';
+ if(/muscle|jaw|facial tension/i.test(r.label))return 'Muscle';
+ if(/flat signal|poor contact|^electrode contact$/i.test(r.label))return 'Electrode contact';
+ if(/horizontal|lateral/i.test(r.label))return 'Horizontal eye movement';
+ if(/unresolved/i.test(r.label))return 'Eye movement';
+ if(/vertical eye movement/i.test(r.label))return 'Vertical eye movement';
+ if(/head|tongue|speech/i.test(r.label))return r.label;
+ if(/data loss/i.test(r.label))return 'Data missing';
+ return '';
+}
+function artifactCaption(r){
+ switch(artifactDescription(r)){
+  case 'Probable blink':return '👁 blink';
+  case 'Horizontal eye movement':return '👁 lateral';
+  case 'Vertical eye movement':return '👁 vertical';
+  case 'Eye movement':return '👁';
+  case '60 Hz interference':return '● 60 Hz';
+  case 'Electrode contact':return '●';
+  case 'Data missing':return 'Data missing';
+  case '':return '';
+  default:return '💢';
+ }
+}
+function artifactCaptions(regions,channels){
+ // Rolling windows can describe one excursion several ways. Resolve labels
+ // on each electrode without clearing any raw quality flags or masks.
+ const explanations=regions.filter(r=>r.kind==='ocular'||artifactDescription(r)==='Muscle');
+ if(!explanations.length)return regions;
+ return regions.filter(r=>{
+  const generic=['Contact / electrode noise','Channel noise','signal clipping'].includes(r.label);
+  const vague=r.kind==='ocular'&&/unresolved/i.test(r.label);
+  if(!generic&&!vague)return true;
+  const affected=r.channels.filter(ch=>channels.includes(ch));
+  return !affected.length||!affected.every(ch=>explanations.some(e=>{
+   if(!e.channels.includes(ch)||e.offset<r.onset||e.onset>r.offset)return false;
+   if(vague)return blinkRegion(e)||/horizontal|lateral/i.test(e.label);
+   if(r.label==='signal clipping')return r.onset>=e.onset-.08&&r.offset<=e.offset+.08;
+   return true;
+  }));
+ });
+}
+function drawArtifactLabels(ctx,w,h,end,indices,avg,id,muted){
  const left=42,right=w-13,rows=indices.length?(avg?1:indices.length):0,rowH=(h-25)/rows,details=[];
- ctx.save();ctx.font='10px -apple-system, sans-serif';
+ ctx.save();ctx.font='600 11px -apple-system, sans-serif';
  for(let row=0;row<rows;row++){
-  const regions=(state.artifact_regions||[]).filter(r=>r.offset-r.onset>=.15&&r.offset>=end-8&&r.onset<=end&&artifactRows(r,indices,avg).includes(row)).sort((a,b)=>a.onset-b.onset);
-  const items=regions.map(r=>({text:artifactCaption(r),x:left+(r.onset-end+8)*(w-55)/8,kind:r.kind}));
-  details.push((avg?'AVG':boot.channels[indices[row]])+': '+(regions.map(r=>'#'+r.id+' '+r.label+(r.uncertain!==false?'*':'')).join('; ')||'No artifacts'));
+  if(muted?.has(boot.channels[indices[row]]))continue;
+  const regions=monitorRegions().filter(r=>visibleArtifact(r)&&r.offset>=end-8&&r.onset<=end&&artifactRows(r,indices,avg).includes(row)).sort((a,b)=>a.onset-b.onset);
+  const captions=artifactCaptions(regions,(avg?indices:[indices[row]]).map(i=>boot.channels[i])).filter(artifactCaption);
+  const items=captions.map(r=>({text:artifactCaption(r),x:left+(r.onset-end+8)*(w-55)/8,kind:r.kind}));
+  if(captions.length||!regions.length)details.push((avg?'AVG':boot.channels[indices[row]])+': '+(captions.map(r=>'#'+r.id+' '+artifactDescription(r)).join('; ')||'No artifacts'));
   let layout=layoutAnnotationLabels(items,left,right,t=>ctx.measureText(t).width);
   // Aggregate identical captions only when individual icons cannot fit. Eye direction survives.
-  if(layout.overflow){const groups=new Map();for(const r of regions){const key=artifactCaption(r);groups.set(key,(groups.get(key)||0)+1)}layout=layoutAnnotationLabels([...groups].map(([key,n])=>({text:key+' ×'+n,x:left,kind:key.startsWith('👁')?'ocular':'noise'})),left,right,t=>ctx.measureText(t).width);}
+  if(layout.overflow){
+   const groups=new Map();
+   for(const r of captions){const key=artifactCaption(r);groups.set(key,(groups.get(key)||0)+1)}
+   const summary=[...groups].map(([key,n])=>({text:n>1?key+' ×'+n:key,x:left,kind:key.startsWith('👁')?'ocular':'noise'}));
+   // A narrow plot can overflow even after grouping. Keep the most
+   // informative labels visible; the tooltip still lists every event.
+   const priority=p=>p.text.startsWith('👁 blink')?0:p.kind==='ocular'?1:2;
+   summary.sort((a,b)=>priority(a)-priority(b));
+   while(layout.overflow&&summary.length){
+    layout=layoutAnnotationLabels(summary,left,right,t=>ctx.measureText(t).width);
+    summary.pop();
+   }
+  }
   ctx.fillStyle='#f5f7f9';ctx.fillRect(left,row*rowH,w-55,17);
   for(const p of layout.placed){ctx.fillStyle=p.text.startsWith('●')?'#92969b':p.kind==='ocular'?'#8a571f':'#a72424';ctx.fillText(p.text,p.x+3,row*rowH+12)}
  }
- $(id).title=details.join('\n');ctx.restore();
+ const tooltip=details.join('\n');if($(id).title!==tooltip)$(id).title=tooltip;ctx.restore();
 }
 function overflowRuns(points,top,bottom){
  const runs=[];for(let i=0;i<points.length;i++){
@@ -114,29 +186,108 @@ function overflowRuns(points,top,bottom){
   runs.push({start,stop:i,points:path});
  }return runs;
 }
-function drawTrace(id='trace',compact=false){
- const {ctx,w,h}=canvas(id),trace=displayTrace(state?.display_trace||state?.trace),selected=chosenChannels();let indices=boot.channels.map((_,i)=>i).filter(i=>!hiddenTraceChannels.has(boot.channels[i]));
- if($('traceMode').value!=='all')indices=indices.filter(i=>selected.includes(boot.channels[i]));
- const avg=$('traceMode').value==='average',rows=indices.length?(avg?1:indices.length):0,rowH=(h-25)/rows;
- for(let j=0;j<rows;j++){const cy=j*rowH+18+(rowH-18)/2;line(ctx,[[40,cy],[w-12,cy]],'#e5e9e0');if(avg)text(ctx,'AVG',0,cy+3,'#80917f',9);else electrodeLabel(boot.channels[indices[j]]).split(' ').forEach((part,k)=>text(ctx,part,0,cy-9+k*11,'#80917f',9))}
- for(let j=0;j<=8;j++){const x=42+j*(w-55)/8;line(ctx,[[x,0],[x,h-25]],'#eef0e9');if(!compact)text(ctx,String(j-8)+'s',x-6,h-5)}
- if(!trace?.times.length||state.stale){drawArtifactLabels(ctx,w,h,now()-.15,indices,avg,id);return;}
- const end=now()-.15,toX=t=>42+(t-end+8)*(w-55)/8;
- drawArtifactRegions(ctx,w,h,end,compact,indices,avg);
- for(let j=0;j<rows;j++){
-  const cy=j*rowH+18+(rowH-18)/2,scale=(rowH-18)/(2*Number($('displayScale')?.value||75)),channelIndices=avg?indices:[indices[j]],regions=(state.artifact_regions||[]).filter(r=>r.offset-r.onset>=.15&&(r.kind==='noise'||r.kind==='ocular')&&channelIndices.some(i=>r.channels?.includes(boot.channels[i]))&&r.offset>=end-8);
-  const points=trace.times.map((t,i)=>{const row=trace.values[i],values=channelIndices.map(k=>row[k]);const v=values.every(v=>Number.isFinite(v))&&values.length?values.reduce((a,b)=>a+b,0)/values.length:NaN;return[toX(t),cy-v*scale]});
-  ctx.save();ctx.beginPath();ctx.rect(42,j*rowH+18,w-55,rowH-18);ctx.clip();
-  const bad=trace.times.map(t=>regions.some(r=>t>=r.onset&&t<=r.offset));
-  const top=j*rowH+18,bottom=(j+1)*rowH-2,inRange=p=>Number.isFinite(p[1])&&p[1]>=top&&p[1]<=bottom;
-  const goodPoints=points.map((p,k)=>bad[k]||!inRange(p)?[p[0],NaN]:p),badPoints=points.map((p,k)=>bad[k]&&inRange(p)?p:[p[0],NaN]);
-  const color=colors[avg?0:indices[j]];line(ctx,goodPoints,color,1);ctx.setLineDash([]);line(ctx,badPoints,'#ce3737',1,.85);
-  for(const run of overflowRuns(points,top,bottom)){const red=bad.slice(run.start,run.stop+1).some(Boolean);line(ctx,run.points,red?'#ce3737':color,1,.65)}ctx.restore();
+// Keep playback local to the EEG stream. WebKit's monotonic clock can
+// diverge from the acquisition clock after sleep. Never change event times.
+let voltageAnchor=null;
+function voltagePlaybackEnd(latest,clock,tick){
+ // Use the frame clock between packets. Sync gradually, never jump forward
+ // by a packet on every poll or run backward as BLE latency fluctuates.
+ const prev=voltageAnchor,buffer=.15;
+ if(prev&&latest===prev.latest&&tick-prev.arrival>2000)return null;
+ if(!prev||latest<prev.latest||latest-prev.latest>.5||tick-prev.tick>500){
+  voltageAnchor={latest,arrival:prev?.latest===latest?prev.arrival:tick,tick,end:latest-buffer};
+ }else{
+  const dt=Math.max(0,(tick-prev.tick)/1000);
+  const error=latest-buffer-prev.end;
+  const end=Math.min(latest,prev.end+dt*Math.max(.94,Math.min(1.06,1+.5*error)));
+  voltageAnchor={latest,arrival:latest===prev.latest?prev.arrival:tick,tick,end};
  }
- drawArtifactLabels(ctx,w,h,end,indices,avg,id);
+ return voltageAnchor.end;
+}
+// Store paths in CSS pixels relative to the newest acquired sample. Between
+// packets the pen, clipping and annotation coordinates stay on the same clock.
+function voltagePaths(trace,indices,avg,w,h,gapLimit,range){
+ const rows=avg?1:indices.length,rowH=(h-25)/rows,latest=trace.times.at(-1);
+ const paths=[],sx=(w-55)/8,scale=(rowH-18)/(2*range);
+ const regions=monitorRegions().filter(r=>visibleArtifact(r)&&(r.kind==='noise'||r.kind==='ocular'));
+ for(let j=0;j<rows;j++){
+  const top=j*rowH+18,bottom=(j+1)*rowH-2,cy=top+(rowH-18)/2;
+  const selected=avg?indices:[indices[j]],bad=new Uint8Array(trace.times.length);
+  for(const r of regions){
+   if(!selected.some(i=>r.channels?.includes(boot.channels[i])))continue;
+   for(let k=0;k<trace.times.length;k++){
+    const t=trace.times[k];if(t>r.offset)break;
+    if(t>=r.onset)bad[k]=1;
+   }
+  }
+  const normal=new Path2D(),artifact=new Path2D(),overflow=new Path2D();
+  let previous=null,prevT,prevX,prevY,prevBad;
+  for(let k=0;k<trace.times.length;k++){
+   const t=trace.times[k],values=trace.values[k];
+   let v=0;
+   for(const index of selected){
+    if(!Number.isFinite(values[index])){v=NaN;break}
+    v+=values[index];
+   }
+   if(!Number.isFinite(v)){previous=null;continue}
+   const x=(t-latest)*sx,actual=cy-v*scale/selected.length,y=Math.max(top,Math.min(actual,bottom));
+   if(previous!==null&&t>prevT&&t-prevT<=gapLimit){
+    const path=prevBad||bad[k]?artifact:y!==actual||prevY===top||prevY===bottom?overflow:normal;
+    if(path!==previous)path.moveTo(prevX,prevY);
+    path.lineTo(x,y);previous=path;
+   }else previous=false;
+   prevT=t;prevX=x;prevY=y;prevBad=bad[k];
+  }
+  paths.push({normal,artifact,overflow,color:colors[avg?0:indices[j]]});
+ }
+ return paths;
+}
+function drawTrace(id='trace',compact=false){
+ const el=$(id);
+ if(!el||el.hidden||!el.getClientRects().length)return;
+ const {ctx,w,h}=canvas(id),trace=state?.display_trace||state?.trace;
+ // On the headset screen retain every voltage row, even without contact cards.
+ const muted=id==='trace'&&$('traceMode').value==='all'?hiddenTraceChannels:null;
+ let indices=boot.channels.map((_,i)=>i).filter(i=>muted||!hiddenTraceChannels.has(boot.channels[i]));
+ if($('traceMode').value!=='all'){
+  const selected=chosenChannels();
+  indices=indices.filter(i=>selected.includes(boot.channels[i]));
+ }
+ const avg=$('traceMode').value==='average',rows=indices.length?(avg?1:indices.length):0,rowH=(h-25)/rows;
+ const labels=id==='trace'&&$('voltageChannels');
+ if(labels&&labels.hidden===Boolean(muted))labels.hidden=!muted;
+ for(let j=0;j<rows;j++){const cy=j*rowH+18+(rowH-18)/2;line(ctx,[[40,cy],[w-12,cy]],'#e5e9e0');if(avg)text(ctx,'AVG',0,cy+3,'#80917f',9);else if(!labels||!muted)electrodeLabel(boot.channels[indices[j]]).split(' ').forEach((part,k)=>text(ctx,part,0,cy-9+k*11,'#80917f',9))}
+ for(let j=0;j<=8;j++){const x=42+j*(w-55)/8;line(ctx,[[x,0],[x,h-25]],'#eef0e9');if(!compact)text(ctx,String(j-8)+'s',x-6,h-5)}
+ if(!rows){text(ctx,'Select an electrode to show its voltage',52,35);return}
+ const latest=trace?.times.at(-1);
+ const end=Number.isFinite(latest)&&!state.stale?voltagePlaybackEnd(latest,now(),performance.now()):null;
+ if(end===null){if(state.stale||!Number.isFinite(latest))voltageAnchor=null;$(id).title='Waiting for EEG';text(ctx,'Waiting for EEG',52,35);return;}
+ const gapLimit=1.75/(state.display_trace?256:128);
+ const range=Number($('displayScale')?.value||75);
+ const key=[w,h,indices.join(','),avg,range,$('displayLow').value,$('displayHigh').value,
+  $('displayHighPass').checked,$('displayLowPass').checked,$('spectrumNotch')?.checked].join('/');
+ let cache=el._voltagePaths;
+ if(!cache||cache.trace!==trace||cache.key!==key||cache.regions!==state.artifact_regions){
+  cache=el._voltagePaths={trace,key,regions:state.artifact_regions,paths:voltagePaths(displayTrace(trace),indices,avg,w,h,gapLimit,range)};
+ }
+ drawArtifactRegions(ctx,w,h,end,compact,indices,avg,muted);
+ ctx.save();ctx.beginPath();ctx.rect(42,0,w-55,h-25);ctx.clip();
+ ctx.translate(w-13+(latest-end)*(w-55)/8,0);ctx.lineWidth=1;
+ for(const [row,{normal,artifact,overflow,color}] of cache.paths.entries()){
+  ctx.strokeStyle=color;
+  if(muted?.has(boot.channels[indices[row]])){
+   ctx.globalAlpha=.10;ctx.stroke(normal);ctx.stroke(overflow);ctx.stroke(artifact);
+   continue;
+  }
+  ctx.globalAlpha=1;ctx.stroke(normal);
+  ctx.globalAlpha=.65;ctx.stroke(overflow);
+  ctx.setLineDash([]);ctx.strokeStyle='#ce3737';ctx.globalAlpha=.5;ctx.stroke(artifact);
+ }
+ ctx.restore();
+ drawArtifactLabels(ctx,w,h,end,indices,avg,id,muted);
  
 }
-function axes(id,xmin,xmax,ymin,ymax,xLabel,yLabel,top=22){const o=canvas(id),{ctx,w,h}=o;const box={l:45,r:w-18,t:top,b:h-42};const limits=setupAxisDrag(id,ymin,ymax,box,yLabel);ymin=limits[0];ymax=limits[1];for(let j=0;j<=4;j++){const y=box.b-j*(box.b-box.t)/4;line(ctx,[[box.l,y],[box.r,y]],'#e8ece4');text(ctx,(ymin+j*(ymax-ymin)/4).toFixed(1),2,y+3)}text(ctx,yLabel,2,11);text(ctx,xLabel,box.l+20,h-7);return {...o,box,x:x=>box.l+(x-xmin)/(xmax-xmin)*(box.r-box.l),y:y=>box.b-(y-ymin)/(ymax-ymin)*(box.b-box.t)}}
+function axes(id,xmin,xmax,ymin,ymax,xLabel,yLabel,top=22){const o=canvas(id),{ctx,w,h}=o;const box={l:45,r:w-18,t:top,b:h-42};const limits=setupAxisDrag(id,ymin,ymax,box,yLabel);ymin=limits[0];ymax=limits[1];for(let j=0;j<=4;j++){const y=box.b-j*(box.b-box.t)/4;line(ctx,[[box.l,y],[box.r,y]],'#e8ece4');text(ctx,String(Number((ymin+j*(ymax-ymin)/4).toPrecision(4))),2,y+3)}text(ctx,yLabel,2,11);text(ctx,xLabel,box.l+20,h-7);return {...o,box,x:x=>box.l+(x-xmin)/(xmax-xmin)*(box.r-box.l),y:y=>box.b-(y-ymin)/(ymax-ymin)*(box.b-box.t)}}
 // Frame the means with a little headroom. Confidence bands and background
 // traces are clipped to this viewport, without changing their underlying data.
 function voltageMeanLimit(groups,minimum=1){
@@ -184,19 +335,197 @@ function heatmap(id,tf,difference=false){const {ctx,w,h}=canvas(id);if(!tf?.time
  const [floor,ceil]=chartAxis($(id),'tf-hz',2,40,{l:left,t:top,b:h-35},()=>heatmap(id,tf,difference));
  const ch=(h-45)*38/(ceil-floor)/rows.length,origin=top+(ceil-40)*(h-45)/(ceil-floor);
  ctx.save();ctx.beginPath();ctx.rect(left,top,w-45,h-45);ctx.clip();for(let i=0;i<rows.length;i++)for(let j=0;j<cols;j++){if(rows[i][j]===null)continue;const v=(rows[i][j]-lo)/(hi-lo||1);ctx.fillStyle=difference?`hsl(${v<.5?210:30}, ${Math.abs(v-.5)*170}%, ${93-Math.abs(v-.5)*85}%)`:`hsl(${180-v*145}, ${35+v*35}%, ${94-v*58}%)`;ctx.fillRect(left+j*cw,origin+(rows.length-1-i)*ch,cw+1,ch+1)}if(typeof pointStatsMapOverlay==='function')pointStatsMapOverlay(id,tf,{ctx,left,top:origin,cw,ch});ctx.restore();text(ctx,String(+ceil.toFixed(1)),0,18);text(ctx,+floor.toFixed(1)+' Hz',0,h-37);text(ctx,`${tf.times[0].toFixed(1)} → ${tf.times.at(-1).toFixed(1)} seconds`,left,h-18);text(ctx,`${lo.toFixed(1)} to ${hi.toFixed(1)} dB`,left,h-3);}
-function render(){if(!state)return;const acquisitionState=state;if(!active&&selectedResult)state={...state,...selectedResult};const sim=state.source==='simulation',noSignal=state.stale||state.status.state==='disconnected';if(document.activeElement!==$('source'))$('source').value=state.source;const previewLabel=sim?'Use headset':'Try synthetic EEG';if($('previewSource').textContent!==previewLabel)$('previewSource').textContent=previewLabel;if($('previewSource').disabled!==active)$('previewSource').disabled=active;$('previewSource').href=sim?'/?live=1':'/?preview=1';show('simulationBanner',sim);if(sim){const injected=boot.simulation_effects?.[(state.session||{}).protocol||protocol?.id];$('simulationBanner').textContent='SIMULATION • All signals and effects are synthetic. This is not a headset recording.'+(injected?' Simulated here: '+injected:'')}$('sourcePill').textContent=sim?'SIMULATION':'LIVE SOURCE';$('connectionTitle').textContent=sim?'Simulation is running':state.status.state==='authorization_unavailable'?'Bluetooth access is unavailable':noSignal?'Click to connect Bluetooth':'Device connected, streaming';$('connectionMessage').textContent=!sim&&!noSignal?'Receiving live EEG on four channels.':state.status.message||'';$('connectionDot').classList.toggle('good',!noSignal);document.querySelector('.connection').classList.toggle('needs-connection',noSignal);const connecting=noSignal&&['connecting','subscribing','starting','waiting'].includes(state.status.state);const searching=noSignal&&state.status.state==='scanning';$('connectMuse').textContent=connecting?(['starting','waiting'].includes(state.status.state)?'Starting Bluetooth · please wait…':'Connecting to headset…'):searching?'Searching for headset…':noSignal?'Click to connect Bluetooth':sim?'◉ Demo':'● Streaming';$('connectMuse').disabled=!noSignal||connecting;$('connectMuse').classList.toggle('connection-loading',connecting||searching);$('connectMuse').setAttribute('aria-busy',String(connecting||searching));$('disconnectMuse').hidden=sim;$('disconnectMuse').disabled=Boolean(active||state.typing?.running||state.developer?.recording||['disconnected','authorization_unavailable','bluetooth_unavailable'].includes(state.status.state));$('disconnectMuse').title=active||state.typing?.running||state.developer?.recording?'Stop and save the recording before disconnecting':$('disconnectMuse').disabled?'No active Bluetooth connection':'';if(noSignal&&state.status.state==='scanning')$('connectionMessage').textContent='Searching automatically. Turn on your headset nearby and disconnect it from Mind Monitor or other apps. The signal will appear here when connected.';$('contacts').replaceChildren();for(const ch of boot.channels){const q=(state.contact||[]).find(q=>q.channel===ch);const d=document.createElement('div');d.className='contact contact-'+(q?.level||'red');d.innerHTML='<i></i>';d.append(document.createTextNode(electrodeLabel(ch)));d.title=q?.state||'No signal';$('contacts').append(d)}$('readiness').textContent=state.stale?'Waiting for data':state.quality.every(q=>q.state==='good')?'Signal available · review contact':'Adjust fit and inspect signal';show('traceEmpty',state.stale);$('loss').textContent=state.stale?'No recent samples':`256 Hz · ${state.packet_loss} missing samples (packet counter)`;renderArtifacts();renderDeveloper();renderPreflight();if(typeof renderTyping==='function')renderTyping();
+// One writer for the button. The journey timer and results must not replace
+// the current Bluetooth model with a generic streaming label.
+function renderMuseButton(button,live,windowsPreview,now=performance.now()){
+ const {source,stale,status}=live, sim=source==='simulation';
+ const offline=stale||['disconnected','connecting','reconnecting','scanning'].includes(status.state);
+ const streaming=!sim&&!offline;
+ const blocked=['authorization_unavailable','bluetooth_unavailable','bridge_missing','bluetooth_error','error'].includes(status.state);
+ // Discovery can briefly attach to a peripheral and immediately resume
+ // scanning. Keep the current prompt through those short-lived attempts.
+ const trying=!sim&&offline&&['connecting','subscribing','connected','reconnecting'].includes(status.state);
+ if(!trying)button.attachStart=null;
+ else if(button.attachStart==null)button.attachStart=now;
+ const attaching=trying&&now-button.attachStart>=600;
+ const idle=status.state==='disconnected';
+ if(sim||streaming||(idle&&!button.requested)){
+  button.searchStart=null;button.requested=false;button.offered=false;
+ }else if(button.searchStart==null)button.searchStart=now;
+ // Offer alternatives without interrupting the scan or hiding a late connection.
+ const delayed=button.searchStart!=null&&now-button.searchStart>=3000;
+ const busy=!sim&&offline&&!blocked&&(attaching||button.requested);
+ const mode=sim?'demo':streaming?'stream':busy?'search':'connect';
+ const offer=!sim&&offline&&(blocked||delayed);
+ const label=sim?'Synthetic EEG':streaming?'● '+(status.model?status.model+' · ':'')+'Streaming':
+  busy?(attaching?'Connecting to headset…':'Searching for headset…'):'Click to connect headset';
+ const title=streaming?'Headset options':sim?'Switch to a headset':busy?'Connection options':
+  windowsPreview?'Connect Muse · experimental':'';
+ if(button.textContent!==label)button.textContent=label;
+ if(button.title!==title)button.title=title;
+ button.disabled=false;
+ button.classList.toggle('connection-loading',busy);
+ button.setAttribute('aria-busy',String(busy));
+ const changed=mode!==button.mode;
+ button.mode=mode;
+ return {mode,changed,offer,blocked,attaching};
+}
+function setSourceMenu(open){
+ $('sourceActions').hidden=!open;
+ $('connectMuse').setAttribute('aria-expanded',String(open));
+}
+function sourceLocked(live){
+ return Boolean(active||personalBusy||developerPhase||developerBusy||live?.session?.running||live?.developer?.recording||live?.typing?.running);
+}
+function updateSourceControl(live){
+ const button=$('connectMuse'),preview=$('previewSource'),disconnect=$('disconnectMuse'),retry=$('retryMuse');
+ const {mode,changed,offer,blocked,attaching}=renderMuseButton(button,live,boot?.capabilities?.windows_preview);
+ const locked=sourceLocked(live);
+ if(changed)setSourceMenu(false);
+ const streaming=mode==='stream',demo=mode==='demo';
+ disconnect.hidden=demo||(!streaming&&!attaching&&mode!=='search');
+ retry.hidden=demo||streaming;
+ $('switchMuse').hidden=!streaming||!window.museNative||boot?.capabilities?.windows_preview===true;
+ $('switchMuse').disabled=locked;
+ disconnect.disabled=preview.disabled=retry.disabled=locked;
+ preview.hidden=streaming;
+ const link=demo?'Use headset':'Try synthetic EEG';
+ if(preview.textContent!==link)preview.textContent=link;
+ const message=locked?'Stop and save before changing the EEG source.':
+  live.status.state==='bluetooth_error'?'Couldn’t connect to a headset.':
+  blocked?(live.status.state==='authorization_unavailable'?'Allow Bluetooth access for Bandstand.':'Bluetooth is unavailable.'):
+  offer?(attaching?'Still connecting to your headset…':'Still searching. Make sure your headset is on and nearby.'):
+  mode==='search'?'Looking for a nearby headset…':'';
+ const note=$('sourceNote');
+ if(note.textContent!==message)note.textContent=message;
+ note.hidden=!message;
+ if(offer&&!button.offered&&!locked&&(journeyStep==='headset'||button.requested)){
+  button.offered=true;setSourceMenu(true);
+ }
+}
+function initSourceControl(){
+ const control=$('sourceControl'),button=$('connectMuse'),menu=$('sourceActions');
+ const dismiss=()=>setSourceMenu(false);
+ document.addEventListener('pointerdown',e=>{if(!menu.hidden&&!control.contains(e.target))dismiss()});
+ control.addEventListener('focusout',e=>{if(e.relatedTarget&&!control.contains(e.relatedTarget))dismiss()});
+ control.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){dismiss();button.focus();e.stopPropagation()}});
+ let pending=false;
+ async function change(action){
+  if(pending)return;
+  if(action!=='connect'&&sourceLocked(state)){toast('Stop and save before changing the EEG source.');return}
+  pending=true;dismiss();
+  try{
+   if(action==='disconnect'){
+    button.requested=false;
+    await api('bluetooth_disconnect',{});
+   }
+   else if(action==='demo')await api('source',{source:'simulation'});
+   else{
+    if(action==='live')await api('source',{source:'live'});
+    // macOS restarts discovery on connect, but an outstanding peripheral
+    // attachment or a Windows scan must first be cancelled.
+    const windowsRetry=action==='retry'&&boot?.capabilities?.windows_preview;
+    if(action==='retry'&&(windowsRetry||['connecting','subscribing','connected','reconnecting'].includes(state.status.state))){
+     await api('bluetooth_disconnect',{});
+    }
+    button.searchStart=performance.now();button.requested=true;button.offered=false;
+    for(let attempt=0;;attempt++){
+     try{await api('bluetooth_connect',action==='switch'?{switchHeadset:true}:{});break}
+     catch(e){
+      if(!windowsRetry||attempt>=15||!e.message.includes('Bluetooth is busy'))throw e;
+      await new Promise(resolve=>setTimeout(resolve,100));
+     }
+    }
+   }
+   state=await api('state');render();
+  }catch(e){
+   toast(e.message);
+   if(['connect','live','retry','switch'].includes(action)){
+    button.requested=false;updateSourceControl(state);setSourceMenu(true);
+   }
+  }finally{pending=false}
+ }
+ $('previewSource').onclick=()=>change(button.mode==='demo'?'live':'demo');
+ $('switchMuse').onclick=()=>change('switch');
+ $('retryMuse').onclick=()=>change('retry');
+ $('disconnectMuse').onclick=()=>change('disconnect');
+ button.onclick=()=>button.mode==='connect'?change('connect'):setSourceMenu(menu.hidden);
+}
+function render(){if(!state)return;const acquisitionState=state;
+ updateSourceControl(acquisitionState);
+ if(typeof refreshOptics==='function')refreshOptics();
+ const diag=$('signalDiagnostics'),opt=state.athena;
+ if(diag&&diag.closest('dialog[open]')){
+  const d=opt?.diagnostics;
+  diag.textContent=opt?'Muse S Athena · '+opt.eeg_samples+' EEG samples · '+(state.packet_loss||0)+' missing · '+opt.channels+' optical channels · '+opt.optical_samples+' optical samples buffered · '+opt.optical_missing+' missing':'';
+  if(d)diag.textContent+='\nFrame counter jumps '+d.frame_jumps+' · malformed '+d.malformed+' · unknown blocks '+d.unknown+(d.last_unknown?' (last '+d.last_unknown+')':'')+
+   ' · skipped EEG blocks '+d.skipped+' (clock resync: '+(opt.clock_skips||0)+')'+'\nEEG gaps '+d.gaps+' · within 50 ms after status '+d.near_status+' · after parse issue '+d.near_parse;
+  diag.textContent+=(opt?'\n':'')+'Display · '+displayFPS+' frames/s · longest frame '+displayWorst+' ms';
+ }
+ if(!active&&selectedResult)state={...state,...selectedResult};const sim=state.source==='simulation',noSignal=state.stale||state.status.state==='disconnected';if(document.activeElement!==$('source'))$('source').value=state.source;show('simulationBanner',sim);if(sim){const injected=boot.simulation_effects?.[(state.session||{}).protocol||protocol?.id];$('simulationBanner').textContent='SIMULATION • All signals and effects are synthetic. This is not a headset recording.'+(injected?' Simulated here: '+injected:'')}$('sourcePill').textContent=sim?'SIMULATION':'LIVE SOURCE';$('connectionTitle').textContent=sim?'Simulation is running':state.status.state==='authorization_unavailable'?'Bluetooth access is unavailable':noSignal?'Click to connect Bluetooth':'Device connected, streaming';$('connectionMessage').textContent=!sim&&!noSignal?((state.status.model?state.status.model+' · ':'')+'Receiving live EEG on four channels.'):state.status.message||'';$('connectionDot').classList.toggle('good',!noSignal);document.querySelector('.connection').classList.toggle('needs-connection',noSignal);if(noSignal&&state.status.state==='scanning')$('connectionMessage').textContent='Searching automatically. Turn on your headset nearby and disconnect it from Mind Monitor or other apps. The signal will appear here when connected.';$('contacts').replaceChildren();for(const ch of boot.channels){const q=(state.contact||[]).find(q=>q.channel===ch);const d=document.createElement('div');d.className='contact contact-'+(q?.level||'red');d.innerHTML='<i></i>';d.append(document.createTextNode(electrodeLabel(ch)));d.title=q?.state||'No signal';$('contacts').append(d)}$('readiness').textContent=state.stale?'Waiting for data':state.quality.every(q=>q.state==='good')?'Signal available · review contact':'Adjust fit and inspect signal';show('traceEmpty',state.stale);$('loss').textContent=state.stale?'No recent samples':`256 Hz · ${state.packet_loss} missing samples (packet counter)`;renderArtifacts();renderDeveloper();renderPreflight();if(typeof renderTyping==='function')renderTyping();
  if(state.session){show('recordSection');if(!state.session.running&&typeof mountSessionActions==='function'&&$('experimentResults').dataset.actionSession!==state.session.id)mountSessionActions($('experimentResults'),{...state.session,recordType:'lab',date:state.session.started},()=>{selectedResult=null;showResultsBrowser('library')});$('sessionSummary').textContent=`${state.session.title} · ${state.session.source.toUpperCase()} · ${state.session.running?'Recording':'Saved'} · ${state.session.id}`;show('tfPanel',state.session.mode==='bio');$('erpTitle').textContent=state.session.mode==='erp'?'Stimulus-locked response':'Block-locked filtered EEG';const a=state.analysis;const revision=`${state.session.id}/${a.trial_count}/${a.pending}/${a.statistics_revision||0}/${JSON.stringify(a.behavior||null)}/${state.session.speller_text||''}/${state.session.speller_history?.length||0}`;if(revision!==renderRevision){renderRevision=revision;renderBehavior(a);if(!a.spectral){drawERP();drawStats()}drawChannelERPs();{const erpPanel=$('erp').closest('section');if(erpPanel)erpPanel.hidden=state.session.mode==='bio'}heatmap('tfA',a.groups?.[0]?.tf);heatmap('tfB',a.groups?.[1]?.tf);heatmap('tfDiff',a.tf_difference,true);$('tfLabelA').textContent=a.groups?.[0]?.label||'A';$('tfLabelB').textContent=a.groups?.[1]?.label||'B';$('counts').hidden=state.session.mode!=='bio';$('counts').replaceChildren();a.groups?.forEach((g,i)=>{const d=document.createElement('div');d.style.color=colors[i];d.textContent=`${g.label} · ${g.accepted} accepted / ${g.rejected} rejected`;$('counts').append(d)});$('rejections').replaceChildren();(a.spectral?a.rejections:a.channels?Object.entries(a.channels).flatMap(([channel,v])=>v.rejections.map(r=>({...r,channel}))):a.rejections||[]).forEach(r=>{const d=document.createElement('div');d.textContent=`${r.channel?r.channel+' · ':''}Trial ${r.index+1} · ${r.condition}: ${r.reasons.join('; ')}`;$('rejections').append(d)});$('trialProgress').textContent=`${a.trial_count} processed · ${a.pending} pending`;$('stageTrials').textContent=['oddball','auditory','reward'].includes(state.session.protocol)?'':['erp','tf'].includes(state.session.mode)?Object.entries(a.channels||{}).map(([ch,v])=>ch+': '+v.groups.map(g=>g.label+' '+g.accepted).join(' / ')).join(' · '):a.groups?.map(g=>`${g.label}: ${g.accepted} usable`).join(' · ')||'';}
  }
  if(active){if(state.stale&&Date.now()-sessionStart>3000){endRun('signal lost');toast('Recording stopped because EEG data stopped. Data were saved.')}const a=state.analysis;$('stageStats').textContent=a?.stats?.ready?`Exploratory ${fmtP(a.stats.p)} (${a.stats.label})`:a?.stats?.reason||'Waiting for trials';drawLiveERPs();if(currentPhase==='baseline'&&state.band?.valid)baselinePower.push(state.band.value);if(currentPhase==='training'){const value=state.band?.value,base=baselinePower.length?baselinePower.reduce((a,b)=>a+b)/baselinePower.length:0;const valid=state.band?.valid&&base>0;$('bioValue').textContent=valid?`${value.toFixed(1)} µV² · ${((value/base-1)*100).toFixed(0)}% vs baseline`:'Feedback paused · improve signal';if(valid)$('bioFill').style.width=Math.max(0,Math.min(100,50*value/base))+'%';}}
  state=acquisitionState;
 }
 let displayFrames=0,displayFrameStart=performance.now(),displayFPS=0;
-function animateSignals(){if(state&&boot&&!document.hidden&&journeyStep!=='summary'){const artifactRun=document.body.dataset.area==='trainer'&&journeyStep==='run';if(artifactRun){drawDeveloperCue()}else{drawTrace();if(typeof drawLiveSpectrum==='function')drawLiveSpectrum();if(typeof drawMotionTraces==='function')drawMotionTraces();drawActivityPreview();drawDeveloperCue();if(typeof drawTrainingSpectrum==='function')drawTrainingSpectrum();if(active)drawTrace('stageTrace',true)}displayFrames++}const t=performance.now();if(t-displayFrameStart>=1000){displayFPS=Math.round(displayFrames*1000/(t-displayFrameStart));displayFrames=0;displayFrameStart=t;$('renderRate').textContent=`Display: ${displayFPS} frames/s · 150 ms playback buffer · acquisition: 256 samples/s`;}requestAnimationFrame(animateSignals)}
+let displayWorst=0,framePeak=0,framePrevious=0;
+function animateSignals(){
+ // A transient chart error must not cancel all subsequent frames.
+ requestAnimationFrame(animateSignals);
+ if(!state||!boot||document.hidden||journeyStep==='summary'){framePrevious=0;return}
+ const t=performance.now();
+ if(!framePrevious){displayFrameStart=t;framePeak=displayFrames=0}
+ else framePeak=Math.max(framePeak,t-framePrevious);
+ framePrevious=t;
+ const artifactRun=document.body.dataset.area==='trainer'&&journeyStep==='run';
+ if(artifactRun){drawDeveloperCue()}else{drawTrace();
+  if(typeof drawLiveSpectrum==='function'&&(!$('liveSpectrum')?.hidden||$('spectralSurface')?.hidden===false))drawLiveSpectrum();
+  if(typeof drawMotionTraces==='function')drawMotionTraces();
+  drawActivityPreview();drawDeveloperCue();
+  if(typeof drawTrainingSpectrum==='function')drawTrainingSpectrum();
+  if(active)drawTrace('stageTrace',true);
+ }
+ displayFrames++;
+ if(t-displayFrameStart>=1000){
+  displayFPS=Math.round(displayFrames*1000/(t-displayFrameStart));
+  displayWorst=Math.round(framePeak);framePeak=displayFrames=0;displayFrameStart=t;
+  $('renderRate').textContent=`Display: ${displayFPS} frames/s · 150 ms playback buffer · acquisition: 256 samples/s`;
+ }
+}
 let lastDisplayError='';
+function headsetPreviewRequest(){
+ if(typeof journeyStep==='undefined'||journeyStep!=='headset'||active||!$('showEEG'))return;
+ const frequency=$('motionTrace')?.dataset.mode==='spectral';
+ const raw=!frequency&&$('showRawSensors').checked,motion=$('showMotion').checked;
+ const spectrum=!!$('showEEG').checked&&(!$('liveSpectrum').hidden||$('spectralSurface')?.hidden===false);
+ return {preview:{after:state?.display_trace?.times?.at(-1)??null,
+  motion:raw||(!frequency&&motion),motion_spectrum:frequency&&motion,spectrum_seconds:frequency?spectrumSeconds():8,spectrum}};
+}
+function joinDisplaySamples(previous,update){
+ if(!Number.isFinite(update?.after))return update;
+ if(!previous?.times?.length||Math.abs(previous.times.at(-1)-update.after)>=1e-6)return null;
+ if(!update.times.length)return previous;
+ const trace={};
+ for(const field of ['times','values','notched']){
+  trace[field]=previous[field].concat(update[field]).slice(-2176);
+ }
+ return trace;
+}
+async function readLiveState(){
+ const request=headsetPreviewRequest(),previous=state?.display_trace;
+ const next=await api('state',request);
+ if(request&&next.display_trace){
+  next.display_trace=joinDisplaySamples(previous,next.display_trace);
+  if(!next.display_trace)return api('state');
+ }
+ return next;
+}
 async function poll(){
  try{
-  try{state=await api('state')}
+  try{state=await readLiveState()}
   catch(e){
+   if(typeof setSourceMenu==='function')setSourceMenu(false);
    $('connectMuse').textContent='Local service unavailable · retrying…';$('connectMuse').disabled=true;
    $('connectMuse').classList.remove('connection-loading');$('connectMuse').setAttribute('aria-busy','false');
    $('connectionTitle').textContent='Local server unavailable';$('connectionMessage').textContent=e.message;
@@ -260,9 +589,9 @@ function setPreflightText(id,value){const el=$(id);if(el.textContent!==value)el.
 function renderPreflight(){
  if(!$('preflight').open||!state)return;
  const contacts=boot.channels.map(channel=>(state.contact||[]).find(q=>q.channel===channel)||{channel,level:'red',state:'No signal'});
- const warnings=state.live_artifacts||[],noisy=state.stale||contacts.some(q=>q.level!=='green')||warnings.length>0;
- for(const q of contacts){let el=$('preflightChannels').querySelector(`[data-channel="${q.channel}"]`);if(!el){el=document.createElement('span');el.dataset.channel=q.channel;$('preflightChannels').append(el)}const status=state.stale?'No signal':q.level==='green'?'Ready':q.level==='yellow'?'Noisy':'Check contact';el.className='preflight-channel '+(state.stale?'red':q.level);const label=q.channel+' · '+status;if(el.textContent!==label)el.textContent=label;}
- setPreflightText('preflightWarning',state.stale?'No EEG signal — click here to troubleshoot':noisy?'Warning: channels noisy — click here to troubleshoot':'Channels ready — details');
+ const warnings=liveArtifactWarnings(),noisy=state.stale||contacts.some(q=>q.level!=='green')||warnings.length>0;
+ for(const q of contacts){let el=$('preflightChannels').querySelector(`[data-channel="${q.channel}"]`);if(!el){el=document.createElement('span');el.dataset.channel=q.channel;$('preflightChannels').append(el)}const status=state.stale?'No signal':q.level==='green'?'Ready':q.state;el.className='preflight-channel '+(state.stale?'red':q.level);const label=q.channel+' · '+status;if(el.textContent!==label)el.textContent=label;}
+ setPreflightText('preflightWarning',state.stale?'No EEG signal — click here to troubleshoot':noisy?'Signal quality alert — click for details':'Channels ready — details');
  setPreflightText('preflightDetails',[...contacts.map(q=>q.channel+': '+(state.stale?'No signal':q.state)),...warnings].join(' · '));
  if(!preflightStarting){preflightOverride=preflightOverride||Boolean(noisy&&!state.stale)||preflightContactRejected;setPreflightText('confirmStart',preflightOverride?'Continue anyway':'Start recording');if($('confirmStart').disabled!==Boolean(state.stale))$('confirmStart').disabled=Boolean(state.stale)}
 }
@@ -305,7 +634,7 @@ async function startNextDeveloper(){
 }
 function renderDeveloper(){renderArtifactTrainer();}
 function initDeveloper(){initArtifactTrainer();}
-async function init(){boot=await api('bootstrap');token=boot.token;const requestedSource=new URLSearchParams(location.search);if(requestedSource.has('preview'))await api('source',{source:'simulation'});else if(requestedSource.has('live'))await api('source',{source:'live'});for(const ch of boot.channels){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=ch;input.onchange=updateElectrodeWarning;label.append(input,document.createTextNode(electrodeLabel(ch)));$('electrodes').append(label)}const thresholdLabels={peak_to_peak:'Peak-to-peak (µV)',step:'Max step / sample (µV)',blink:'Frontal blink range (µV)',flat_std:'Flat signal SD (µV)',clip:'Clipping magnitude (µV)',muscle_rms:'High-frequency RMS (µV)',muscle_ratio:'25–45 / 1–45 Hz power ratio'};for(const [name,value]of Object.entries(boot.thresholds)){const label=document.createElement('label');label.textContent=thresholdLabels[name];const input=document.createElement('input');input.type='number';input.step='.1';input.min='.01';input.value=value;input.dataset.name=name;label.append(input);$('thresholds').append(label)}for(const id of ['expertHigh','expertLow','importCategory'])for(const c of categoryNames){const o=document.createElement('option');o.value=c;o.textContent=c;$(id).append(o)}$('expertHigh').value='birds';$('expertLow').value='cars';document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));$('previewSource').onclick=async e=>{e.preventDefault();if(active||developerPhase||developerBusy||state?.developer?.recording||state?.typing?.running)return;try{await api('source',{source:state?.source==='simulation'?'live':'simulation'});state=await api('state');render()}catch(error){toast(error.message)}};$('source').onchange=async()=>{try{await api('source',{source:$('source').value});}catch(e){toast(e.message);$('source').value=state.source}};$('disconnectMuse').onclick=async()=>{try{await api('bluetooth_disconnect',{});state=await api('state');render()}catch(e){toast(e.message)}};$('connectMuse').onclick=async()=>{try{await api('bluetooth_connect',{})}catch(e){toast(e.message)}};$('start').onclick=()=>{preflightOverride=false;preflightContactRejected=false;$('preflightInstruction').textContent=participantInstruction(protocol.id);$('preflightQuality').hidden=true;$('preflightTroubleshoot').open=false;$('preflight').showModal();$('cancelPreflight').focus({preventScroll:true});renderPreflight()};$('confirmStart').onclick=beginRun;$('cancelPreflight').onclick=()=>$('preflight').close();$('stop').onclick=()=>endRun();$('stageStop').onclick=()=>endRun();$('libraryNav').onclick=openLibrary;$('closeLibrary').onclick=async()=>{$('library').close();try{boot.assets=(await api('bootstrap')).assets}catch{}imageStatus()};$('openImageLibrary').onclick=openLibrary;$('expertHigh').onchange=imageStatus;$('expertLow').onchange=imageStatus;$('importButton').onclick=importImages;$('testTone').onclick=async()=>{try{if(!audioCtx)audioCtx=new AudioContext();await audioCtx.resume();tone(1000,.3,audioGain(),audioCtx.currentTime+.05);toast('Test tone played at this gain. Lower it if it was uncomfortable.')}catch(e){toast(e.message)}};$('sessionsNav').onclick=async()=>{try{const sessions=await api('sessions');$('historyList').replaceChildren();for(const s of sessions){const p=document.createElement('p'),a=document.createElement('a');a.href='/api/archive/'+s.id;a.textContent=`${s.title} · ${s.source} · ${new Date(s.started*1000).toLocaleString()} · Download ZIP`;p.append(a);$('historyList').append(p)}if(!sessions.length)$('historyList').textContent='Your recordings will appear here.';$('history').showModal()}catch(e){toast(e.message)}};$('closeHistory').onclick=()=>$('history').close();document.addEventListener('keydown',e=>{if(active&&e.key==='Escape'){e.preventDefault();endRun()}else if(active&&responseHandler){e.preventDefault();responseHandler(e.key)}});document.addEventListener('visibilitychange',()=>{if(active&&document.hidden)marker({kind:'timing_issue',reason:'tab hidden'}).finally(()=>endRun('presentation tab hidden'))});window.addEventListener('beforeunload',e=>{if(active){e.preventDefault();e.returnValue=''}});window.addEventListener('resize',()=>{renderRevision='';render()});
+async function init(){boot=await api('bootstrap');token=boot.token;const requestedSource=new URLSearchParams(location.search);if(requestedSource.has('preview'))await api('source',{source:'simulation'});else if(requestedSource.has('live'))await api('source',{source:'live'});for(const ch of boot.channels){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=ch;input.onchange=updateElectrodeWarning;label.append(input,document.createTextNode(electrodeLabel(ch)));$('electrodes').append(label)}const thresholdLabels={peak_to_peak:'Peak-to-peak (µV)',step:'Max step / sample (µV)',blink:'Frontal blink range (µV)',flat_std:'Flat signal SD (µV)',clip:'Clipping magnitude (µV)',muscle_rms:'High-frequency RMS (µV)',muscle_ratio:'25–45 / 1–45 Hz power ratio'};for(const [name,value]of Object.entries(boot.thresholds)){const label=document.createElement('label');label.textContent=thresholdLabels[name];const input=document.createElement('input');input.type='number';input.step='.1';input.min='.01';input.value=value;input.dataset.name=name;label.append(input);$('thresholds').append(label)}for(const id of ['expertHigh','expertLow','importCategory'])for(const c of categoryNames){const o=document.createElement('option');o.value=c;o.textContent=c;$(id).append(o)}$('expertHigh').value='birds';$('expertLow').value='cars';document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));initSourceControl();$('source').onchange=async()=>{try{await api('source',{source:$('source').value});}catch(e){toast(e.message);$('source').value=state.source}};$('start').onclick=()=>{preflightOverride=false;preflightContactRejected=false;$('preflightInstruction').textContent=participantInstruction(protocol.id);$('preflightQuality').hidden=true;$('preflightTroubleshoot').open=false;$('preflight').showModal();$('cancelPreflight').focus({preventScroll:true});renderPreflight()};$('confirmStart').onclick=beginRun;$('cancelPreflight').onclick=()=>$('preflight').close();$('stop').onclick=()=>endRun();$('stageStop').onclick=()=>endRun();$('libraryNav').onclick=openLibrary;$('closeLibrary').onclick=async()=>{$('library').close();try{boot.assets=(await api('bootstrap')).assets}catch{}imageStatus()};$('openImageLibrary').onclick=openLibrary;$('expertHigh').onchange=imageStatus;$('expertLow').onchange=imageStatus;$('importButton').onclick=importImages;$('testTone').onclick=async()=>{try{if(!audioCtx)audioCtx=new AudioContext();await audioCtx.resume();tone(1000,.3,audioGain(),audioCtx.currentTime+.05);toast('Test tone played at this gain. Lower it if it was uncomfortable.')}catch(e){toast(e.message)}};$('sessionsNav').onclick=async()=>{try{const sessions=await api('sessions');$('historyList').replaceChildren();for(const s of sessions){const p=document.createElement('p'),a=document.createElement('a');a.href='/api/archive/'+s.id;a.textContent=`${s.title} · ${s.source} · ${new Date(s.started*1000).toLocaleString()} · Download ZIP`;p.append(a);$('historyList').append(p)}if(!sessions.length)$('historyList').textContent='Your recordings will appear here.';$('history').showModal()}catch(e){toast(e.message)}};$('closeHistory').onclick=()=>$('history').close();document.addEventListener('keydown',e=>{if(active&&e.key==='Escape'){e.preventDefault();endRun()}else if(active&&responseHandler){e.preventDefault();responseHandler(e.key)}});document.addEventListener('visibilitychange',()=>{if(active&&document.hidden)marker({kind:'timing_issue',reason:'tab hidden'}).finally(()=>endRun('presentation tab hidden'))});window.addEventListener('beforeunload',e=>{if(active){e.preventDefault();e.returnValue=''}});window.addEventListener('resize',()=>{renderRevision='';render()});
  const metrics=document.createElement('div');metrics.id='stageMetrics';metrics.innerHTML='<h3>Live EEG</h3><canvas id="stageTrace" height="240"></canvas><div id="stageChannelERPs"></div><canvas id="stageERP" height="170"></canvas><p id="stageStats"></p><small>* Signal was unclear. Labels are provisional.</small><div id="stageArtifact" class="artifact-label hidden" role="status"></div>';$('stage').append(metrics);setupNavigation();initWorkspace();initDeveloper();setMode('erp');if(typeof selectTypingView==='function')selectTypingView(true);await initEnrollment();await initPersonal();initCleanLayout();await syncClock();poll();requestAnimationFrame(animateSignals);setInterval(()=>{if(!active)syncClock().catch(()=>{})},60000)}
 document.addEventListener('click',async e=>{const a=e.target.closest('a');if(window.museNative&&a?.getAttribute('href')?.startsWith('/api/')){e.preventDefault();try{const r=await window.museNative(a.getAttribute('href').slice(5));toast(r.message||'Export saved.')}catch(err){toast(err.message)}}});
 function startupFailed(e){if(typeof startupProblem==='function')startupProblem(e.message);$('connectMuse').textContent='Startup failed · reopen Bandstand';$('connectMuse').disabled=true;$('connectMuse').classList.remove('connection-loading');$('connectMuse').setAttribute('aria-busy','false');$('connectionTitle').textContent='Bandstand could not finish starting';$('connectionMessage').textContent=e.message;toast(e.message)}

@@ -61,6 +61,7 @@ def main():
         info = plistlib.loads((old / 'Info.plist').read_bytes())
         if info['SUPublicEDKey'] != PUBLIC_KEY or info['SUFeedURL'] != FEED or info['CFBundleShortVersionString'] != '0.3.0':
             raise ValueError('Incompatible base release')
+        info['CFBundleShortVersionString'] = '0.4.0'
         info['CFBundleVersion'] = number
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
         binary = contents / 'MacOS/MuseLab'
@@ -74,7 +75,7 @@ def main():
         for exe in (binary, resources / 'python/bin/python3.12'):
             run('lipo', exe, '-verify_arch', 'arm64')
         run('ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app,
-            out / f'UNSIGNED-Bandstand-0.3.0-build{number}-macos-arm64.zip')
+            out / f'UNSIGNED-Bandstand-0.4.0-build{number}-macos-arm64.zip')
 
 
 if __name__ == '__main__':

@@ -86,6 +86,35 @@ class RecordingDurationTests(unittest.TestCase):
    self.assertEqual(lab.recording_minutes(),1)
 
 class CapturePreviewTests(unittest.TestCase):
+ def test_live_word_and_phrase_counts_after_typing_resumes(self):
+  with tempfile.TemporaryDirectory() as root,patch('typing_lab.time.time',return_value=100):
+   lab=TypingLab(root);lab.start(capture='system')
+   t=np.arange(66,107,1/FS)
+   x=np.random.default_rng(42).normal(0,2,(len(t),4))+4*np.sin(2*np.pi*10*t[:,None]+np.arange(4))
+   for paused,reason in [(True,'Secure input active'),(False,'Recording new typing in Test')]:
+    lab.native_event(dict(kind='status',paused=paused,reason=reason),[],[],[])
+   for i,ch in enumerate(' alpha beta gamma. '):
+    at=100+i*.1
+    mask=t<at
+    lab.native_event(dict(kind='key',app='Test',onset=at,keycode=0,text=ch),t[mask],x[mask],x[mask])
+   lab.process(t,x,x)
+   self.assertEqual(lab.status()['session_stats'],dict(words=3,recent_phrases=1))
+   lab.stop()
+ def test_external_pause_explanation_survives_return_to_run_only(self):
+  with tempfile.TemporaryDirectory() as root:
+   lab=TypingLab(root);lab.start(capture='system')
+   def status(reason,paused=True):
+    lab.native_event(dict(kind='status',paused=paused,reason=reason),[],[],[])
+    return lab.status()['capture_status']
+   reason='Editor not exposed as a text field (unknown) — capture paused'
+   own='Use another app, or switch to editor recording'
+   status(reason)
+   self.assertEqual(status(own)['last_pause'],reason)
+   status('Recording new typing in Test',False)
+   self.assertNotIn('last_pause',status(own))
+   status(reason);lab.stop()
+   lab.start(capture='system')
+   self.assertNotIn('last_pause',status(own));lab.stop()
  def test_preview_is_bounded_session_local_and_handles_backspace(self):
   with tempfile.TemporaryDirectory() as root:
    lab=TypingLab(root)

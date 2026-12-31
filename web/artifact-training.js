@@ -167,7 +167,7 @@ async function ensureArtifactTF(background=false){
  finally{if(artifactTFLoading===key)artifactTFLoading=''}
 }
 async function openArtifactResults(record){
- artifactSavedRecord=record;artifactGrouping='condition';artifactFilters={highpass:0,lowpass:0,notch:false};artifactResultMode='waveform';artifactExampleMode='waveform';artifactSingleTrials=false;artifactTrialIndex=0;artifactBusyLabel='';
+ artifactSavedRecord=record;artifactGrouping='condition';artifactFilters={highpass:0,lowpass:0,notch:true};artifactResultMode='waveform';artifactExampleMode='waveform';artifactSingleTrials=false;artifactTrialIndex=0;artifactBusyLabel='';
  let host=$('savedArtifactSession');if(!host){host=personalElement('section');host.id='savedArtifactSession';document.querySelector('main').append(host)}
  journeySetStep('summary');document.body.classList.remove('results-browser','writing-session-open');document.body.classList.add('individual-session-open','artifact-session-open');
  host.replaceChildren();await loadArtifactStages(record,'condition',undefined,true);
@@ -178,7 +178,7 @@ function artifactModeButtons(items,value,onChange){
 }
 let artifactResultCondition=null,artifactDrawQueued=false,artifactERSPAlignment='action',artifactTrialAlignment='action',artifactTFAbsolute=false;
 function queueArtifactDraw(){if(artifactDrawQueued)return;artifactDrawQueued=true;requestAnimationFrame(()=>{artifactDrawQueued=false;drawArtifactResults()})}
-let artifactShowAnnotations=true,artifactShowTrials=true,artifactShowCI=true,artifactShowN=true,artifactSavedRecord=null,artifactGrouping='condition',artifactFilters={highpass:0,lowpass:0,notch:false};
+let artifactShowAnnotations=true,artifactShowTrials=true,artifactShowCI=true,artifactShowN=true,artifactSavedRecord=null,artifactGrouping='condition',artifactFilters={highpass:0,lowpass:0,notch:true};
 async function reloadArtifactResults(grouping=artifactGrouping){
  if(artifactSavedRecord)await loadArtifactStages(artifactSavedRecord,grouping,grouping===artifactGrouping?artifactResultCondition:undefined);
 }
@@ -217,7 +217,11 @@ function renderSavedArtifact(record,original,condition=original.conditions?.[0])
  host.append(grid);
  const evaluation=personalElement('details',undefined,'artifact-reading-guide artifact-evaluation');evaluation.append(personalElement('summary','Evaluate artifact annotation accuracy'));
  evaluation.append(personalButton('Compare default and personalized detection',()=>artifactPersonalizationDialog(data.id)));
+ if(original.action==='eyes'||original.action?.startsWith('look_')){
+  evaluation.append(personalElement('p','The plots show annotations saved during this session. Compare detectors to rescore the original EEG with the current rules.'));
+ }else{
  const d=data.detection;evaluation.append(personalElement('p',d?.eligible?`The detector marked ${d.flagged} of ${d.eligible} usable instructed actions (${Math.round(d.percent)}%). This only checks whether any annotation occurred during the action; it does not establish that the movement happened, or that the detector named it correctly.`:'There are no evaluable, timed actions with saved detector annotations in this selection.'),personalElement('p','To evaluate accuracy, review the trials with Estimated artifacts enabled and independently mark whether each action actually occurred and whether its label was correct. Also review quiet periods for false alarms. No verified accuracy score is available yet; there is no tongue-specific classifier.'));
+ }
  const supplementary=personalElement('details',undefined,'results-supplementary');supplementary.append(personalElement('summary','Supplementary results'),evaluation);host.append(supplementary);const help=personalElement('details',undefined,'artifact-reading-guide');help.append(personalElement('summary','How to read these plots'),personalElement('p',data.note));supplementary.append(help);mountSessionActions(host,record,()=>showResultsBrowser('library'));host.querySelector('.session-actions').prepend(sessionDetails);const v=voltageContext(record);
  if(artifactSingleTrials||artifactResultMode!=='waveform')v.enabled=false;
  const plots=[...grid.querySelectorAll('canvas')];
@@ -310,7 +314,7 @@ async function refreshArtifactLiveResults(){
  const capture=state?.developer?.capture||state?.developer?.last;
  if(!capture||!artifactSeenCapture||capture.id!==artifactSeenCapture||artifactLiveBusy||performance.now()-artifactLiveLast<2000||!state?.developer?.recording&&artifactLiveFinished===capture.id)return;
  artifactLiveLast=performance.now();artifactLiveBusy=true;
- try{const data=await api('developer/live',{id:capture.id,selection:$('artifactLiveCondition')?.value});if(data&&artifactSeenCapture===data.id){artifactLiveData=data;drawArtifactLiveResults();if(!state?.developer?.recording)artifactLiveFinished=capture.id}}catch(e){if($('artifactLiveResults'))$('artifactLiveResults').title='Results unavailable: '+e.message}finally{artifactLiveBusy=false}
+ try{const data=await api('developer/live',{id:capture.id,notch:$('spectrumNotch')?.checked!==false,selection:$('artifactLiveCondition')?.value});if(data&&artifactSeenCapture===data.id){artifactLiveData=data;drawArtifactLiveResults();if(!state?.developer?.recording)artifactLiveFinished=capture.id}}catch(e){if($('artifactLiveResults'))$('artifactLiveResults').title='Results unavailable: '+e.message}finally{artifactLiveBusy=false}
 }
 function drawArtifactLiveResults(){
  if(!$('artifactLiveResults')||journeyStep!=='run'||document.body.dataset.area!=='trainer')return;
@@ -533,8 +537,11 @@ async function artifactPersonalizationDialog(identifier){
    content.append(personalElement('h3',row.label));
    if(!row.available){content.append(personalElement('p',row.reason));continue}
    const table=document.createElement('table');const header=document.createElement('tr');for(const title of ['','Default','Personalized'])header.append(personalElement('th',title));table.append(header);
-   for(const [key,label]of [['sensitivity','Sensitivity'],['specificity','Specificity'],['accuracy','Accuracy']]){const tr=document.createElement('tr');tr.append(personalElement('th',label),personalElement('td',percent(row.default[key])),personalElement('td',percent(row.personalized[key])));table.append(tr)}
+   for(const [key,label]of [['sensitivity','Sensitivity'],['specificity','Specificity'],['accuracy','Accuracy']]){const tr=document.createElement('tr');tr.append(personalElement('th',label),...[row.default,row.personalized].map(m=>{const n=key==='sensitivity'?m.tp:key==='specificity'?m.tn:m.tp+m.tn,total=key==='sensitivity'?m.tp+m.fn:key==='specificity'?m.tn+m.fp:m.tp+m.fn+m.tn+m.fp;return personalElement('td',percent(m[key])+(total?' ('+n+'/'+total+')':''))}));table.append(tr)}
    content.append(table,personalElement('p',`${row.personalized.tp+row.personalized.fn} target trials · ${row.personalized.tn+row.personalized.fp} other/quiet trials · held-out ${row.split==='session'?'sessions':'repetitions'}.`));
+  }
+  if(result.comparisons.horizontal||result.comparisons.vertical){
+   content.append(personalElement('p','Lateral means left or right. Vertical means up or down. The comparison scores the movement axis, including early responses to the timeline. The other axis and steady periods count as controls.'));
   }
   content.append(personalElement('p','Cue-based estimates: instructed movements and quiet periods have not been independently verified. Sensitivity counts detected target trials; specificity counts correctly rejected other/quiet trials.'));
   content.append(personalElement('p',result.subject_id?`${result.sessions} local session(s) for participant ${result.subject_id}. Future sessions with this same participant ID can contribute.`:'This unnamed session is evaluated on its own. Use the same participant ID to combine future sessions without mixing people.'));

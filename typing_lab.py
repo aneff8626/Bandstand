@@ -1,5 +1,5 @@
 """Local free-writing EEG collection and conservative closed-vocabulary decoding.
-Text supplies labels only. Predictor inputs contain only EEG-derived features.
+Phrase forecasts can include previously completed writing and local headset features.
 """
 import csv,json,time,uuid,threading,math,re,gzip,shutil,subprocess,sys,os
 from pathlib import Path
@@ -7,6 +7,8 @@ from collections import deque,Counter
 import numpy as np
 from analysis import FS,CHANNELS,artifacts,DEFAULT_THRESHOLDS
 from sequence_decoder import context_tokens,channel_quality,fit_context
+from writing_sensors import SensorHistory
+from writing_fusion import PreviousWriting
 from semantic_decoder import SemanticModel,phrase_examples,MAX_WORDS
 
 def read_lines(path):
@@ -78,6 +80,7 @@ def evaluate(rows,window,look):
 class TypingLab:
  def __init__(self,root,data_dir=None):
   self.root=(Path(data_dir) if data_dir is not None else Path(root)/'data')/'typing';self.root.mkdir(parents=True,exist_ok=True)
+  self.sensors=SensorHistory();self.prior=PreviousWriting()
   self.running=False;self.session=None;self.pending={};self.history=[];self.word_onsets=[];self.rows=deque(maxlen=MAX_WORDS);self.lock=threading.RLock();self.models={};self.reports={w:dict(ready=False,reason='Collecting clean examples of recurring words.') for w in WINDOWS};self.prediction=None;self.revision=0;self.last_fit=0;self.fitting=False;self.look=0;self.last_epoch=None;self.sequence_model=None;self.native_word=None;self.native_boundary=False;self.native_app=None;self.capture_status={};self.capture_preview={};self.focus_id=uuid.uuid4().hex;self.last_semantic_fit=0;self.last_disk_check=0;self.last_live_prediction=0;self.total_words=0;self.recording_sessions={};self.session_last_word={};self.session_word_counts={}
   for p in sorted(self.root.glob('*/trials.jsonl')):
    for line in read_lines(p):
@@ -127,11 +130,14 @@ class TypingLab:
   if self.running:raise ValueError('Typing is already recording')
   if window not in [*WINDOWS,'context']:raise ValueError('Unknown EEG window')
   if history not in [10,30,60] or delay not in [0,1] or capture not in ['editor','system']:raise ValueError('Invalid context/capture settings')
+  self.sensors=SensorHistory();self.prior.reset()
   self.native_word=None;self.native_boundary=False;self.native_app=None;self.capture_preview={};self.capture_status={}
   self.signal_paused=False;self.signal_last_sample=None;self.signal_start=None
   now=time.time();ident=time.strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6];self.directory=self.root/ident;self.directory.mkdir()
-  self.session=dict(id=ident,started=now,window=window,history_seconds=history,prediction_delay=delay,capture=capture,source=source,sample_rate=FS,channels=CHANNELS,epoch=[-1.5,1.],baseline=[-1.5,-1.25],timing='Browser beforeinput timestamp; BLE and physical key onset uncalibrated',model_features='EEG only; text and edit timings are labels/quality checks, never predictors')
+  self.session=dict(id=ident,started=now,window=window,history_seconds=history,prediction_delay=delay,capture=capture,source=source,sample_rate=FS,channels=CHANNELS,epoch=[-1.5,1.],baseline=[-1.5,-1.25],timing='Browser beforeinput timestamp; BLE and physical key onset uncalibrated',model_features='Pre-onset EEG, available motion and optical summaries, previous completed writing. Post-onset sessions excluded from forward training.')
   self.recording_sessions[ident]=self.session
+  if source=='live' and not delay and isinstance(self.sequence_model,SemanticModel):
+   self.prior.warm()
   self.running=True;self.pending={};self.history=[];self.word_onsets=[];self.prediction=None
   self.rawfile=gzip.open(self.directory/'continuous.csv.gz','wt',newline='',compresslevel=1);self.writer=csv.writer(self.rawfile);self.writer.writerow(['time',*CHANNELS,*[c+'_filtered' for c in CHANNELS]])
   self.last_text_sync=0
@@ -141,6 +147,7 @@ class TypingLab:
  def signal_interrupted(self,reason='EEG signal interrupted'):
   """Keep recording intent, but never train on a word spanning a reconnect."""
   if not self.running or getattr(self,'signal_paused',False):return
+  self.sensors=SensorHistory();self.prior.reset()
   self.signal_paused=True;self.prediction=None;self.last_epoch=None
   for trial in self.pending.values():
    trial.update(incomplete=True,interruption_reason=reason)
@@ -173,6 +180,7 @@ class TypingLab:
   kind=body.get('kind');onset=float(body.get('onset',time.time()))
   if not math.isfinite(onset) or abs(onset-time.time())>10:raise ValueError('Typing timestamp outside synchronized clock range')
   e={**body,'received_at':time.time()};self.eventfile.write(json.dumps(e)+'\n');self.eventfile.flush()
+  if kind=='boundary':self.prior.reset()
   if kind=='document':(self.directory/'document.txt').write_text(str(body.get('text','')))
   elif kind=='onset' and not getattr(self,'signal_paused',False):
    ident=str(body['id']);
@@ -186,13 +194,23 @@ class TypingLab:
    trial=self.pending.get(str(body.get('id')))
    if trial:
     trial.update(typed=str(body.get('text','')),label=word_label(body.get('text','')) if kind=='commit' else '',committed=onset,cancelled=kind=='cancel',edited=bool(body.get('edited')),unsupported=bool(body.get('unsupported')))
+    if self.session.get('source')=='live' and self.sequence_model and not self.session.get('prediction_delay'):
+     self.prior.observe(trial)
   if kind in ('commit','boundary') or time.time()-self.last_text_sync>=1:
    os.fsync(self.eventfile.fileno());self.last_text_sync=time.time()
   self.process(times,raw,filtered);return self.status()
  def native_event(self,body,times,raw,filtered):
   if not self.running or self.session.get('capture')!='system':return {}
   kind=body.get('kind');now=float(body.get('onset',time.time()))
-  if kind=='status':self.capture_status=body;return {}
+  if kind=='status':
+   # Returning to the Run screen replaces the external editor status. Retain
+   # its last pause reason in memory only, without the app name or any text.
+   previous=self.capture_status
+   self.capture_status=dict(body)
+   if body.get('paused') and body.get('reason','').startswith('Use another app'):
+    if previous.get('paused'):
+     self.capture_status['last_pause']=previous.get('last_pause',previous.get('reason',''))
+   return {}
   if kind=='boundary' or (self.native_app is not None and self.native_app!=body.get('app')):
    if self.native_word:self.event(dict(kind='cancel',id=self.native_word['id'],onset=now,text=self.native_word['text'],unsupported=True),times,raw,filtered)
    self.event(dict(kind='boundary',onset=now,focus_id=self.focus_id,app=self.native_app),times,raw,filtered)
@@ -277,9 +295,11 @@ class TypingLab:
     seq,q,pos,quality=context_tokens(t,x,f,onset,self.session.get('history_seconds',30),delay)
     trial['accepted']['context']=quality['usable'];trial['context_quality']=quality;trial['reasons']['context']=[] if quality['usable'] else [quality['reason']]
     trial['context_file']=self.session['id']+'/'+ident+'.context.npz'
-    np.savez_compressed(self.root/trial['context_file'],sequence=seq,quality=q,positions=pos)
+    available,extra=self.sensors.before(onset)
+    np.savez_compressed(self.root/trial['context_file'],sequence=seq,quality=q,positions=pos,
+                        sensor_available=available,sensors_v1=json.dumps(extra,allow_nan=False))
     if self.sequence_model and quality['usable']:
-     result=self.sequence_model.predict(seq,q,pos);result.update(trial=ident,generated_at=time.time());trial['prediction']=result;self.prediction=result
+     result=self.sequence_model.predict(seq,q,pos,self.prior.before(onset),extra);result.update(trial=ident,generated_at=time.time());trial['prediction']=result;self.prediction=result
     elif selected=='context':self.prediction=dict(word=None,reason=self.reports['context']['reason'] if quality['usable'] else quality['reason'],trial=ident)
    if t[-1]>=onset+1.05 and 'committed' in trial:
     ep=np.flatnonzero((t>=onset-1.5)&(t<onset+1));base=np.flatnonzero((t>=onset-1.5)&(t<onset-1.25))
@@ -301,7 +321,9 @@ class TypingLab:
   self.last_live_prediction=time.time()
   seq,q,pos,quality=context_tokens(times,raw,filtered,float(times[-1])+.0001,self.session.get('history_seconds',30),0)
   if quality['usable']:
-   result=self.sequence_model.predict(seq,q,pos);result.update(generated_at=time.time(),live=True,eeg_cutoff=float(times[-1]));self.prediction=result
+   cutoff=min(time.time(),float(times[-1])+.0001)
+   _,extra=self.sensors.before(cutoff)
+   result=self.sequence_model.predict(seq,q,pos,self.prior.before(cutoff),extra);result.update(generated_at=time.time(),live=True,eeg_cutoff=float(times[-1]));self.prediction=result
   else:self.prediction=dict(word=None,candidates=[],reason='Waiting for usable EEG to refresh the tentative match',generated_at=time.time(),live=True)
 
  def maybe_fit(self,force=False):
@@ -333,6 +355,7 @@ class TypingLab:
   if not self.running:return self.status()
   for trial in self.pending.values():
    trial.update(incomplete=True,stop_reason=reason);trial['accepted']={w:False for w in [*WINDOWS,'context']};trial['reasons']={w:['Recording stopped before full epoch was saved'] for w in [*WINDOWS,'context']};self.rows.append(trial);self.count_word(trial);self.trialfile.write(json.dumps(trial)+'\n')
+  self.sensors=SensorHistory();self.prior.reset()
   self.pending={};self.running=False;self.session.update(ended=time.time(),stop_reason=reason,decoder_report=self.reports.get(self.session.get('window','context')));self._save_session()
   for f in (self.eventfile,self.trialfile):f.flush();os.fsync(f.fileno())
   for f in (self.rawfile,self.eventfile,self.trialfile):f.close()
@@ -347,4 +370,4 @@ class TypingLab:
   key=(self.revision,len(self.rows),id(self.rows))
   if getattr(self,'_semantic_key',None)!=key:self._semantic=phrase_examples(self.rows);self._semantic_key=key
   semantic=self._semantic
-  return dict(session_stats=dict(words=self.session_word_counts.get((self.session or {}).get('id'),0),recent_phrases=sum(r['session']==(self.session or {}).get('id') for r in semantic)),lifetime_words=self.total_words,session_count=len(self.recording_sessions),recording_minutes=self.recording_minutes(),semantic_blocks=len(set(r['block'] for r in semantic)),semantic_phrases=self.reports['context'].get('phrases',len(semantic)),dataset_scope='Cumulative training from all eligible archived sessions; recent '+str(MAX_WORDS)+' words retained for live display',resource_policy='Disk-backed feature/embedding cache · bounded training batches · one CPU thread · 180-second worker limit · 256 retrieval candidates · 10 GiB disk reserve',capture_preview=self.capture_preview if self.running else {},capture_status=self.capture_status,erp=erp,running=self.running,signal_paused=self.running and getattr(self,'signal_paused',False),session=self.session,counts=dict(counts.most_common(20)),total=len(self.rows),accepted=sum(counts.values()),rejected=rejected,pending=len(self.pending),prediction=self.prediction,decoder=self.reports[w],fitting=self.fitting,last_epoch=self.last_epoch,revision=self.revision)
+  return dict(sensor_warning=self.sensors.failed,history_warning=self.prior.failed,session_stats=dict(words=self.session_word_counts.get((self.session or {}).get('id'),0),recent_phrases=sum(r['session']==(self.session or {}).get('id') for r in semantic)),lifetime_words=self.total_words,session_count=len(self.recording_sessions),recording_minutes=self.recording_minutes(),semantic_blocks=len(set(r['block'] for r in semantic)),semantic_phrases=self.reports['context'].get('phrases',len(semantic)),dataset_scope='Cumulative training from all eligible archived sessions; recent '+str(MAX_WORDS)+' words retained for live display',resource_policy='Disk-backed feature/embedding cache · bounded training batches · one CPU thread · 180-second worker limit · 256 retrieval candidates · 10 GiB disk reserve',capture_preview=self.capture_preview if self.running else {},capture_status=self.capture_status,erp=erp,running=self.running,signal_paused=self.running and getattr(self,'signal_paused',False),session=self.session,counts=dict(counts.most_common(20)),total=len(self.rows),accepted=sum(counts.values()),rejected=rejected,pending=len(self.pending),prediction=self.prediction,decoder=self.reports[w],fitting=self.fitting,last_epoch=self.last_epoch,revision=self.revision)

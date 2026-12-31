@@ -1,4 +1,4 @@
-"""Local semantic retrieval. Text supplies targets and a separate baseline only.
+"""Local semantic retrieval. Completed writing supplies prior context for the optional fused predictor.
 Frozen encoder runs in a short-lived CPU worker. Live inference is NumPy only.
 """
 import os
@@ -72,11 +72,18 @@ class SemanticModel:
  def __init__(self,path):
   with np.load(path,allow_pickle=False) as z:
    self.model=tuple(z[k].copy() for k in ('mean','scale','weights'));self.bank=z['bank'].copy();self.texts=z['texts'].tolist();self.ready=bool(z['ready']);self.look=int(z['look'])
- def predict(self,seq,q,pos):
-  x,_=eeg_summary(seq,q,pos);v=apply(self.model,x[None])[0];scores=self.bank@v;ids=np.argsort(scores)[::-1][:3]
+   from writing_sensors import SIZES
+   self.sensor_models={name:tuple(z[name+'_'+k].copy() for k in ('mean','scale','weights'))
+                       for name in SIZES if name+'_weights' in z}
+ def predict(self,seq,q,pos,history=None,sensors=None):
+  from writing_fusion import combine
+  x,_=eeg_summary(seq,q,pos);v=apply(self.model,x[None])[0]
+  if history is not None and history.shape!=v.shape:history=None
+  _,_,v,used=combine(v,history,sensors,self.sensor_models)
+  scores=self.bank@v;ids=np.argsort(scores)[::-1][:3]
   outlier=float(np.mean(abs((x-self.model[0])/self.model[1])>5))
   candidates=[dict(text=self.texts[i],similarity=float(scores[i])) for i in ids] if outlier<.1 else []
-  return dict(word=candidates[0]['text'] if self.ready and candidates else None,candidates=candidates,validated=self.ready,model_look=self.look,reason=('Semantic retrieval · held-out checks passed' if self.ready else 'Unvalidated semantic matches · similarity is not probability') if candidates else 'EEG outside training range; no semantic match')
+  return dict(inputs=['eeg']+(['writing'] if history is not None else [])+used,word=candidates[0]['text'] if self.ready and candidates else None,candidates=candidates,validated=self.ready,model_look=self.look,reason=('Semantic retrieval · held-out checks passed' if self.ready else 'Unvalidated semantic matches · similarity is not probability') if candidates else 'EEG outside training range; no semantic match')
 
 from functools import lru_cache
 
@@ -100,9 +107,10 @@ def encode(texts):
   memory_check()
  return np.concatenate(out)
 
-def save_model(root,model,y,texts,look,ready=False):
+def save_model(root,model,y,texts,look,ready=False,sensors=None):
  target=Path(root)/'semantic_checkpoint.npz';tmp=Path(root)/'semantic_checkpoint.tmp.npz'
- np.savez_compressed(tmp,mean=model[0],scale=model[1],weights=model[2],bank=y[-256:],texts=np.array(texts[-256:]),ready=ready,look=look);os.replace(tmp,target)
+ additions={name+'_'+k:arr for name,fit in (sensors or {}).items() for k,arr in zip(('mean','scale','weights'),fit)}
+ np.savez_compressed(tmp,**additions,mean=model[0],scale=model[1],weights=model[2],bank=y[-256:],texts=np.array(texts[-256:]),ready=ready,look=look);os.replace(tmp,target)
  return str(target)
 
 def provisional(phrases,features,root,look,report,encoder):

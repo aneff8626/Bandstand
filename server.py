@@ -88,7 +88,11 @@ class Handler(BaseHTTPRequestHandler):
             length=int(self.headers.get('Content-Length','0'))
             if length<0 or length>24*1024*1024: raise ValueError('Request exceeds 24 MB')
             body=json.loads(self.rfile.read(length) or b'{}'); path=urllib.parse.urlparse(self.path).path
-            if path.startswith('/api/account/'):
+            if path=='/api/state':
+                result=engine.snapshot(body.get('preview'))
+            elif path in ('/api/optics/display','/api/optics/monitor','/api/optics/spectrum'):
+                result=engine.optical_preview(path[5:],body)
+            elif path.startswith('/api/account/'):
                 from accounts import account
                 result=account(path.split('/')[-1],body)
             elif path.startswith('/api/personal/'):
@@ -121,12 +125,12 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     with engine.lock:
                         if action=='history':result=artifact_history(engine.developer.root)
-                        elif action=='live':result=engine.developer.live_results(body.get('id'),body.get('selection'))
+                        elif action=='live':result=engine.developer.live_results(body.get('id'),body.get('selection'),notch=body.get('notch') is not False)
                         elif action=='start':
                             if engine.personal.current or engine.typing.running:raise ValueError('Finish the current activity first.')
                             if not engine.times or time.time()-engine.times[-1]>1:raise ValueError('Connect a live headset first.')
                             from artifact_personalization import select_participant
-                            result=engine.developer.start(body.get('action'),engine.source,bool(engine.session and engine.session['running']),metadata=body.get('participant'),guided=body.get('presentation') if body.get('presentation') in ('identification-v6','identification-v5','identification-v4','grouped-v3') else body.get('presentation')=='guided-v2',reading_seconds=body.get('reading_seconds',0),annotation_profile=select_participant(engine,body.get('participant')))
+                            result=engine.developer.start(body.get('action'),engine.source,bool(engine.session and engine.session['running']),metadata=body.get('participant'),guided=body.get('presentation') if body.get('presentation') in ('identification-v6','identification-v5','identification-v4','grouped-v3') else body.get('presentation')=='guided-v2',reading_seconds=body.get('reading_seconds',0),annotation_profile=select_participant(engine,body.get('participant')),athena=engine.athena is not None)
                         elif action=='cue':result=engine.developer.cue(body)
                         elif action=='stop':result=engine.developer.finish(cancel=body.get('cancel',True))
                         else:raise ValueError('Unknown artifact request')

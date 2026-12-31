@@ -24,6 +24,33 @@ final class MuseWebView: WKWebView {
 
 }
 
+// WebKit's vertical "grab" uses AppKit's hand. Turn that same system image
+// clockwise for frequency axes, including its Retina version and hot spot.
+private func horizontalHand(_ cursor: NSCursor, fallback: String) -> String {
+    let image = cursor.image, size = image.size
+    guard size.width > 0, size.height > 0 else { return fallback }
+    var images = [String]()
+    for scale in [1, 2] {
+        let w = Int(size.width) * scale, h = Int(size.height) * scale
+        guard let context = CGContext(data: nil, width: h, height: w, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+        context.translateBy(x: 0, y: CGFloat(w))
+        context.rotate(by: -.pi / 2)
+        context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let rotated = context.makeImage(),
+              let png = NSBitmapImageRep(cgImage: rotated).representation(using: .png, properties: [:]) else { continue }
+        images.append("url(data:image/png;base64,\(png.base64EncodedString())) \(scale)x")
+    }
+    guard !images.isEmpty else { return fallback }
+    let x = Int(size.height - cursor.hotSpot.y), y = Int(cursor.hotSpot.x)
+    return "-webkit-image-set(\(images.joined(separator: ","))) \(x) \(y), \(fallback)"
+}
+
 final class LocalFiles: NSObject, WKURLSchemeHandler {
     let root: URL
     init(root:URL) { self.root=root }
@@ -81,6 +108,15 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         (()=>{let id=0;const pending=new Map();window.museNative=(path,body)=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});window.webkit.messageHandlers.muse.postMessage({id:n,path,body:body??null});setTimeout(()=>{if(pending.has(n)){pending.delete(n);reject(Error('Local analysis service timed out'))}},30000)});window.museReceive=(r)=>{const p=pending.get(r.id);if(!p)return;pending.delete(r.id);r.error?p.reject(Error(r.error)):p.resolve(r.result)};})();
         """
         config.userContentController.addUserScript(WKUserScript(source:script,injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        let hands = """
+        for (const [name, cursor] of [
+            ['--axis-x-grab', '\(horizontalHand(.openHand, fallback: "grab"))'],
+            ['--axis-x-grabbing', '\(horizontalHand(.closedHand, fallback: "grabbing"))']
+        ]) {
+            if (CSS.supports('cursor', cursor)) document.documentElement.style.setProperty(name, cursor);
+        }
+        """
+        config.userContentController.addUserScript(WKUserScript(source:hands,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         web=MuseWebView(frame:.zero,configuration:config);web.navigationDelegate=self;web.uiDelegate=self
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:1450,height:960),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
         window.title=CommandLine.arguments.contains("--development-source") ? "Bandstand · Development" : "Bandstand";window.contentView=web;window.center();window.makeKeyAndOrderFront(nil)
@@ -151,7 +187,9 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             if auth == .denied || auth == .restricted {
                 emit(["type":"status","state":"authorization_unavailable","message":"Bandstand Bluetooth access is blocked. Enable it in System Settings → Privacy & Security → Bluetooth.","authorization":auth.rawValue])
                 NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!)
-            } else if bluetooth == nil { bluetooth=Bridge() } else { bluetooth?.reconnect() }
+            } else if bluetooth == nil { bluetooth=Bridge() }
+            else if (body["body"] as? [String:Any])?["switchHeadset"] as? Bool == true { bluetooth?.switchHeadset() }
+            else { bluetooth?.reconnect() }
             let reply:[String:Any] = ["id":body["id"] ?? 0,"result":["authorization":auth.rawValue]]
             if let data=try? JSONSerialization.data(withJSONObject:reply), let text=String(data:data,encoding:.utf8) {web.evaluateJavaScript("window.museReceive(\(text))",completionHandler:nil)}
             return

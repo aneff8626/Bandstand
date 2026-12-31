@@ -7,7 +7,7 @@ function displayTrace(trace){
  if(notch&&trace.notched)trace={...trace,values:trace.notched};
  if(!$('displayHighPass')?.checked&&!$('displayLowPass')?.checked)return trace;
  const low=Number($('displayLow').value),high=Number($('displayHigh').value),key=`${low}/${high}/${$('displayHighPass').checked}/${$('displayLowPass').checked}/${notch}`;
- if(!(low>=.1&&high>low&&high<=30))return trace;
+ if(!(low>=.1&&high>low&&high<=128))return trace;
  if(key!==displayFilterKey||trace.times.at(-1)<displayFilterTime){displayFilterKey=key;displayFilterTime=-Infinity;displayFilterState=[];displayFilterCache.clear()}
  // Display-only first-order causal high/low pass on full-rate raw or notch-only samples.
  const values=trace.times.map((t,i)=>{if(t>displayFilterTime){const gap=t-displayFilterTime;if(gap>.1)displayFilterState=[];const dt=Number.isFinite(displayFilterTime)?Math.min(.1,gap):1/256;const hp=1/(1+2*Math.PI*low*dt),lp=1-Math.exp(-2*Math.PI*high*dt);const out=trace.values[i].map((x,ch)=>{if(!Number.isFinite(x)){displayFilterState[ch]=null;return null}const q=displayFilterState[ch]||{x,h:0,l:0};q.h=$('displayHighPass').checked?hp*(q.h+x-q.x):x;q.x=x;q.l=$('displayLowPass').checked?q.l+lp*(q.h-q.l):q.h;displayFilterState[ch]=q;return q.l});displayFilterCache.set(t,out);displayFilterTime=t}return displayFilterCache.get(t)||trace.values[i]});
@@ -40,7 +40,7 @@ function initWorkspace(){
  $('recordSection').querySelector('h2').textContent='Recorded response';$('sessionSummary').textContent='No experiment recorded yet.';
  $('start').textContent='Review & start recording';
  const heading=$('signalPanel').querySelector('.panel-heading');heading.querySelector('p').textContent='Click an electrode name below to hide or restore its trace.';
- const controls=document.createElement('div');controls.className='display-filter-controls';controls.innerHTML='<label><input id="displayHighPass" type="checkbox" checked> High pass (Hz)<input id="displayLow" type="number" min="0.1" max="29.9" step="0.1" value="1"></label><label><input id="displayLowPass" type="checkbox" checked> Low pass (Hz)<input id="displayHigh" type="number" min="0.2" max="30" step="0.1" value="30"></label><span id="displayFilterNote" class="muted"></span>';
+ const controls=document.createElement('div');controls.className='display-filter-controls';controls.innerHTML='<label><input id="displayHighPass" type="checkbox" checked> High pass (Hz)<input id="displayLow" type="number" min="0.1" max="127.9" step="0.1" value="1"></label><label><input id="displayLowPass" type="checkbox" checked> Low pass (Hz)<input id="displayHigh" type="number" min="0.2" max="128" step="0.1" value="30"></label><span id="displayFilterNote" class="muted"></span>';
  heading.querySelector('.pill').remove();
  const filters=document.createElement('details');filters.className='signal-disclosure filter-disclosure';const filterSummary=document.createElement('summary');filterSummary.textContent='Filters';filters.append(filterSummary,controls);heading.querySelector('.inline').append(filters);
  const helpRow=document.createElement('div');helpRow.className='signal-help-row';heading.after(helpRow);
@@ -54,7 +54,7 @@ function initWorkspace(){
  context.append(privacy);try{$('redactNames').value=JSON.parse(localStorage.getItem('decoderRedactNames')||'[]').join('\n')}catch{};$('redactNames').oninput=()=>{try{localStorage.setItem('decoderRedactNames',JSON.stringify($('redactNames').value.split('\n')))}catch{};if(state)renderTyping()};
 
 
- for(const id of ['displayLow','displayHigh','displayHighPass','displayLowPass'])$(id).onchange=()=>{const valid=+$('displayLow').value>=.1&&+$('displayHigh').value<=30&&+$('displayLow').value<+$('displayHigh').value;$('displayFilterNote').textContent=valid?'':'Enter 0.1 ≤ low < high ≤ 30 Hz.';if(!valid){$('displayHighPass').checked=false;$('displayLowPass').checked=false;}displayFilterKey='';displayFilterTime=-Infinity;displayFilterCache.clear();displayFilterState=[]};
+ for(const id of ['displayLow','displayHigh','displayHighPass','displayLowPass'])$(id).onchange=()=>{const valid=+$('displayLow').value>=.1&&+$('displayHigh').value<=128&&+$('displayLow').value<+$('displayHigh').value;$('displayFilterNote').textContent=valid?'':'Enter 0.1 ≤ low < high ≤ 128 Hz.';if(!valid){$('displayHighPass').checked=false;$('displayLowPass').checked=false;}displayFilterKey='';displayFilterTime=-Infinity;displayFilterCache.clear();displayFilterState=[]};
  $('contactReadout').setAttribute('aria-label','Estimated electrode contact');
  $('typingRestart').onclick=async()=>{try{if(state?.typing?.running)await stopTyping('New recording requested');paradigm.open=true;paradigm.scrollIntoView({behavior:'smooth'});await $('typingStart').onclick()}catch(e){toast(e.message)}};
  erpResults.addEventListener('toggle',()=>{renderRevision='';if(state)render()});
@@ -74,9 +74,17 @@ const axisLimits=new Map();
 function axisTicks(lo,hi){
  return Array.from({length:5},(_,i)=>Number((lo+(hi-lo)*i/4).toFixed(1)));
 }
+ // Round auto bounds outward. Never snap a dragged scale or an exact frequency domain.
+function niceAxisBound(value){
+  if(!Number.isFinite(value)||value===0)return value;
+  const power=10**Math.floor(Math.log10(Math.abs(value)));
+  const step=[1,1.5,2,2.5,3,4,5,6,8,10].find(n=>n*power>=Math.abs(value)*(1-1e-12))||10;
+  return Math.sign(value)*Number((step*power).toPrecision(4));
+}
 function chartAxis(el,scope,low,high,box,redraw,mode='ends',slot=0){
  const key=(selectedResult?.session?.id||state?.session?.id||'')+'/'+el.id+'/'+scope;
- const limits=axisLimits.get(key)||[low,high];
+ const auto=low<=0&&high>=0&&!/(hz|frequency|accuracy|surface|cognitive)/i.test(scope);
+ const limits=axisLimits.get(key)||(auto?[niceAxisBound(low),niceAxisBound(high)]:[low,high]);
  if(!el._verticalAxes){
   el._verticalAxes=[];
   const hit=e=>{
@@ -87,7 +95,9 @@ function chartAxis(el,scope,low,high,box,redraw,mode='ends',slot=0){
    const axis=el._verticalAxes.find(a=>a&&x>=0&&x<a.box.l&&y>=a.box.t-14&&y<=a.box.b+14);
    return axis&&{...axis,sy,upper:y<=(axis.box.t+axis.box.b)/2};
   };
+  let dragging=false;
   const moveOver=e=>{
+   if(dragging){e.stopImmediatePropagation?.();return}
    if(hit(e)){el.style.cursor='grab';e.stopImmediatePropagation?.()}
    else if(el.style.cursor==='grab')el.style.cursor='';
   };
@@ -96,7 +106,7 @@ function chartAxis(el,scope,low,high,box,redraw,mode='ends',slot=0){
    e.preventDefault();e.stopImmediatePropagation?.();
    const origin=e.clientY,[lo,hi]=a.limits,span=hi-lo;
    const previous=document.body.style.cursor;
-   document.body.style.cursor='grabbing';
+   dragging=true;el.style.cursor=document.body.style.cursor='grabbing';
    // Listen in capture phase, before the gutter suppresses plot hover events.
    const move=ev=>{
     const distance=(ev.clientY-origin)*a.sy/Math.max(1,a.box.b-a.box.t);
@@ -107,7 +117,8 @@ function chartAxis(el,scope,low,high,box,redraw,mode='ends',slot=0){
     axisLimits.set(a.key,bounds);if(axisLimits.size>256)axisLimits.delete(axisLimits.keys().next().value);
     a.redraw();
    };
-   const finish=()=>{
+   const finish=event=>{
+    dragging=false;el.style.cursor=event&&hit(event)?'grab':'';
     window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',finish);
     window.removeEventListener('pointercancel',finish);window.removeEventListener('blur',finish);
     document.body.style.cursor=previous;

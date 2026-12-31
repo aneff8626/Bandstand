@@ -1,0 +1,16 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const src=fs.readFileSync('web/typing.js','utf8'),c=vm.createContext({});
+vm.runInContext(src.slice(src.indexOf('function writingComparison('),src.indexOf('function renderTyping()')),c);
+assert.equal(c.writingComparison(null).score,null);
+const old={n:128,eeg:.23,text_history:.35};
+assert.equal(c.writingComparison({four_choice:old}).rows.length,3);
+const f={scores:{...old,writing_eeg:.31},sensor_test_n:5,with_history:13,test_days:3};
+let result=c.writingComparison({forward:f});
+assert.equal(result.rows.length,4);
+assert.match(result.note,/5\/16/);
+assert.match(result.headline,/31%/);
+f.sensor_scores={n:44,eeg:.21,text_history:.32,writing_eeg:.37,headset:.30,all_info:.4};
+result=c.writingComparison({forward:f});
+assert.deepEqual(Array.from(result.rows,r=>r[1]),[.25,.32,.21,.37,.30,.4]);
+assert.match(result.headline,/40%/);
+assert.match(result.note,/44 phrases/);

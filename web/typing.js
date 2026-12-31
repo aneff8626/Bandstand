@@ -10,7 +10,7 @@ function updateTypingMode(){
  $('writingEditor').hidden=system;
  for(const [id,on] of [['typingModeEditor',!system],['typingModeSystem',system]]){$(id).setAttribute('aria-pressed',String(on));$(id).disabled=running||typingStarting;$(id).textContent=running&&on?'● Recording '+(system?'across apps':'in Bandstand'):typingStarting&&on?'Starting…':id==='typingModeEditor'?'Write in Bandstand app':'Write across all apps';}
  if((typeof boot!=='undefined'&&boot?.capabilities?.windows_preview)){$('typingModeSystem').disabled=true;$('typingModeSystem').title='Not available in the Windows preview';}
- $('typingAccess').hidden=!system||!!typingAccessState?.available;
+ $('typingAccess').hidden=!system||!!typingAccessState?.available&&!typingAccessState?.secureInput;
  $('typingCheckAccess').hidden=!system||!window.museNative||!!typingAccessState?.available;
 }
 function chooseTypingMode(capture){
@@ -36,6 +36,31 @@ async function stopTyping(reason='Stopped by writer'){
  clearTimeout(typingDocTimer);if(state.typing?.session?.capture!=='system'){await closeTypingWord();await typingEvent({kind:'document',onset:now(),text:$('writingEditor').value});}await typingChain;
  if(state.typing?.session?.capture==='system')await api('system_typing/stop',{}).catch(()=>{});const stopped=await api('typing/stop',{reason});state.typing=stopped;$('headsetSetup').open=false;renderTyping();await checkTypingAccess();}finally{typingStopping=false}
 }
+// Shared by Run and Results. Never compare different test sets in one chart.
+function writingComparison(report){
+ const f=report?.forward,matched=f?.sensor_scores;
+ const score=matched||f?.scores||report?.four_choice;
+ if(!score)return {score:null,rows:[],headline:'First test pending',note:'Keep writing to collect enough phrases on separate days.'};
+ const forward=!!f?.scores;
+ const rows=[['Chance',.25],['Previous writing',score.text_history],['EEG alone',score.eeg]];
+ if(forward)rows.push(['Writing + EEG',score.writing_eeg]);
+ if(matched)rows.push(['All headset signals',score.headset],['All available info',score.all_info]);
+ const best=matched?score.all_info:forward?score.writing_eeg:score.eeg;
+ const title=matched?'All available info':forward?'Writing + EEG':'EEG alone';
+ const headline=title+' · '+Math.round(best*100)+'% correct';
+ const n=score.n;
+ let note=Math.round(best*n)+' of '+n+' phrases · four choices. ';
+ if(forward){
+  note+=matched?'Same later-day phrases with additional sensors for every comparison. ':'Train on earlier days, test on '+f.test_days+' later days. ';
+  if(!matched){
+   const acquired=Math.max(0,...Object.values(f.earlier_counts||{}));
+   note+='All available info pending · '+acquired+' sensor training phrases, '+(f.sensor_test_n||0)+'/16 later test phrases. ';
+  }
+  if(!matched&&f.with_history<n)note+='Previous writing available for '+f.with_history+' phrases. Otherwise the text baseline uses the training average and the combined model uses EEG.';
+  if(matched)note+='Writing + EEG across all '+f.scores.n+' later phrases · '+Math.round(100*f.scores.writing_eeg)+'%.';
+ }else note+='Earlier time-block test. Update the test after recording on different days for combined scores.';
+ return {score,rows,headline,note};
+}
 function renderTyping(){
  const d=state?.typing;if(!d)return;const running=d.running;updateTypingMode();const feedback=$('typingStartFeedback');if(feedback&&running)feedback.textContent=(d.capture_status?.paused?'● EEG recording · typing paused · ':'● Recording · ')+Math.floor(Math.max(0,Date.now()/1000-(d.session?.started||Date.now()/1000))/60)+' min · '+(d.lifetime_words??d.total??0)+' dataset words · '+(d.semantic_phrases||0)+' phrases · '+(d.session?.capture==='system'?'Across apps':'In Bandstand')+' · saved automatically';if(feedback&&!running&&typingWasRunning)feedback.textContent='Recording saved. Choose where to write to start a new session.';updateWritingSignalGuard(d,!!state.stale);
 
@@ -51,7 +76,6 @@ function renderTyping(){
  if(running&&d.session?.capture==='system'){
   const capture=d.capture_status||{},paused=!!capture.paused;
   $('typingStatus').textContent=(paused?'EEG recording · typing paused: ':'')+(capture.reason||'Recording EEG · type in another app');
-  if(paused&&/Secure input/i.test(capture.reason||''))$('typingStatus').textContent+=' · Another app has enabled macOS Secure Keyboard Entry. An ordinary open Terminal does not block capture.';
   $('typingStatus').classList.toggle('capture-paused',paused);
  }else $('typingStatus').classList.remove('capture-paused');
  $('typingCounts').textContent=`${d.accepted} usable · ${d.rejected} excluded · ${d.pending} pending`;
@@ -71,16 +95,14 @@ function renderTyping(){
  $('typingUpdateTest').disabled=!!d.fitting;
  $('typingUpdateTest').textContent=d.fitting?'Updating test…':'Update test';
  $('typingTestStatus').textContent=(r?.evaluated_at?'Last updated '+new Date(r.evaluated_at*1000).toLocaleTimeString()+'. ':'')+'Automatically checks every 5 minutes when enough new data are available. Repeated tests are exploratory; accuracy may rise or fall.';
- const score=r?.four_choice;
+ const {score,rows:comparisons,headline,note}=writingComparison(r);
  $('typingProgress').textContent=`${d.lifetime_words??d.total} words recorded · ${d.semantic_phrases||0} phrases indexed for cumulative training · ${d.session_count??0} sessions · ${(d.recording_minutes||0).toFixed(1)} minutes recording${d.fitting?' · Updating model…':''}`;
- $('performanceHeadline').textContent=score?Math.round(score.eeg*100)+'% correct on the phrase test':'First test pending';
- $('performanceSummary').textContent=score?`${score.correct} of ${score.n} held-out block phrases selected correctly. ${score.eeg>Math.max(score.typical,score.text_history,score.signal_quality)?'EEG led the simple comparisons on this test.':'EEG has not beaten the strongest simple comparison.'} Results are preliminary.`:'Keep writing freely. All eligible archived sessions contribute to local training; a separate model is tested on randomly held-out time blocks with gaps to prevent overlapping EEG.';
- if(score?.chance_range)$('performanceSummary').textContent+=` Shading shows the 95% random-guessing range: ${Math.round(score.chance_range.low*100)}–${Math.round(score.chance_range.high*100)}%. Highlighting is exploratory; overlapping EEG and repeated checks limit statistical conclusions.`;
- const comparisons=score?[['Random guessing',.25],['Your EEG',score.eeg],['Typical meaning (no EEG)',score.typical],['Previous writing (no EEG)',score.text_history],['Signal quality alone',score.signal_quality]]:[];
- $('performanceBars').replaceChildren(...comparisons.map(([label,value])=>{const row=document.createElement('div');row.className='performance-row'+(label==='Random guessing'?' random-baseline':'');const name=document.createElement('span');name.textContent=label;const bar=document.createElement('progress');bar.max=1;bar.value=value;bar.setAttribute('aria-label',label+': '+Math.round(value*100)+' percent correct');const n=document.createElement('strong');n.textContent=Math.round(value*100)+'%';const track=document.createElement('div');track.className='performance-track';track.append(bar);if(score.chance_range){const band=document.createElement('span');band.className='chance-band';band.style.left=(score.chance_range.low*100)+'%';band.style.width=((score.chance_range.high-score.chance_range.low)*100)+'%';band.title='95% range expected from independent random guesses';track.append(band);if(label!=='Random guessing'){const above=Math.round(value*score.n)>=score.chance_range.minimum_above;row.classList.add(above?'above-chance':'within-chance')}}else if(label!=='Random guessing'){row.classList.add('within-chance')}row.append(name,track,n);return row}));
- $('typingStorage').textContent=d.session?`Saved in data/typing/${d.session.id} · continuous EEG, text, edit events and word epochs`:'Ready for a new recording.';
+ $('performanceHeadline').textContent=headline;
+ $('performanceSummary').textContent=note+(score?.chance_range?' Shaded band shows the 95% range for independent guesses.':'');
+ $('performanceBars').replaceChildren(...comparisons.map(([label,value])=>{const row=document.createElement('div');row.className='performance-row'+(label==='Chance'?' random-baseline':'');const name=document.createElement('span');name.textContent=label;const bar=document.createElement('progress');bar.max=1;bar.value=value;bar.setAttribute('aria-label',label+': '+Math.round(value*100)+' percent correct');const n=document.createElement('strong');n.textContent=Math.round(value*100)+'%';const track=document.createElement('div');track.className='performance-track';track.append(bar);if(score.chance_range){const band=document.createElement('span');band.className='chance-band';band.style.left=(score.chance_range.low*100)+'%';band.style.width=((score.chance_range.high-score.chance_range.low)*100)+'%';band.title='95% range expected from independent random guesses';track.append(band);if(label!=='Chance'){const above=Math.round(value*score.n)>=score.chance_range.minimum_above;row.classList.add(above?'above-chance':'within-chance')}}else if(label!=='Chance'){row.classList.add('within-chance')}row.append(name,track,n);return row}));
+ $('typingStorage').textContent=d.session?`Saved in data/typing/${d.session.id} · EEG, headset features, writing and word epochs`:'Ready for a new recording.';
  if(running){$('source').disabled=true;$('start').disabled=true;$('developerStart').disabled=true;if($('developerFree'))$('developerFree').disabled=true}
- if(!running&&typingWasRunning){api('system_typing/stop',{}).catch(()=>{});notifyWritingStopped(d.session?.stop_reason||'Recording ended',d.session?.id)}
+ if(!running&&typingWasRunning){api('system_typing/stop',{}).catch(()=>{});notifyWritingStopped(d.session?.stop_reason||'Recording ended',d.session?.id,false,d.session_stats?.words)}
  if(running&&!typingWasRunning)dismissWritingStopNotice();typingWasRunning=running;
  if(typeof renderWritingSemantics==='function')renderWritingSemantics(d,feed);
 
@@ -92,7 +114,7 @@ async function checkTypingAccess(){
  else try{typingAccessState=await api('system_typing/status',{});}catch(e){typingAccessState={available:false,reason:'Could not check typing access: '+e.message+'. Quit and reopen Bandstand, then try again.'};}
  const p=typingAccessState;
  $('typingAccess').hidden=!!p.available;
- $('typingAccess').textContent=p.available?'':(window.museNative?'Typing access needed. Enable '+(!p.accessibility?'Accessibility':'Input Monitoring')+' in macOS Settings, then return to Bandstand.':p.reason);
+ $('typingAccess').textContent=p.available?(p.secureInput?'macOS Secure Input is on. Choose “Write in Bandstand app” to record words now. Across-app typing will wait until Secure Input clears.':''):(window.museNative?'Typing access needed. Enable '+(!p.accessibility?'Accessibility':'Input Monitoring')+' in macOS Settings, then return to Bandstand.':p.reason);
  $('typingCheckAccess').hidden=!window.museNative||!!p.available;
  $('typingCheckAccess').textContent=p.accessibility?'Open Input Monitoring':'Open Accessibility';
  updateTypingMode();
@@ -121,7 +143,7 @@ async function startWriting(capture=$('typingCapture').value){
    const el=$('writingEditor');el.value='';el.readOnly=false;el.hidden=false;el.focus();el.setSelectionRange(0,0);
    await typingEvent({kind:'document',onset:now(),text:''});
   }
-  if(feedback)feedback.textContent=capture==='system'?'Recording EEG and typing across apps.':'Recording EEG and writing below. Text saves automatically.';
+  if(feedback)feedback.textContent=capture==='system'?(typingAccessState?.secureInput?'EEG recording · cross-app typing paused by macOS':'Recording EEG · waiting for another app'):'Recording EEG and writing below. Text saves automatically.';
  }catch(e){
   if(started){if(capture==='system')await api('system_typing/stop',{}).catch(()=>{});const stopped=await api('typing/stop',{reason:'Capture could not start'});state.typing=stopped;}
   if(feedback)feedback.textContent=e.message;toast(e.message);
@@ -176,7 +198,7 @@ function renderLearningCurve(curve){
  c.strokeStyle='#87918d';c.beginPath();points.forEach((p,i)=>{if(i)c.lineTo(x(p.training_phrases),y(p.accuracy));else c.moveTo(x(p.training_phrases),y(p.accuracy))});c.stroke();
  c.restore();c.textAlign='center';for(const p of points){c.fillText(String(p.training_phrases),Math.min(right-8,x(p.training_phrases)),bottom+18);if(p.accuracy<lo||p.accuracy>hi)continue;c.fillStyle=curve.chance_range&&p.correct>=curve.chance_range.minimum_above?'#278252':'#92999b';c.beginPath();c.arc(x(p.training_phrases),y(p.accuracy),5,0,Math.PI*2);c.fill();c.fillStyle='#526458';c.fillText(Math.round(p.accuracy*100)+'%',Math.min(right-10,x(p.training_phrases)),y(p.accuracy)-10)}
  c.fillText('Training phrases',w/2,h-8);
- $('learningCurveNote').textContent=points.length?'Same '+points[0].n+' held-out phrases at every point. Gold: random guessing and its 95% range. Chronological training subsets from the archive; same held-out test at every point, not historical scores.':'Waiting for the next model evaluation. The curve will use increasing training subsets and one fixed test set.';
+ $('learningCurveNote').textContent=points.length?'EEG alone · separate time-block test. Same '+points[0].n+' held-out phrases at every point. Gold: random guessing and its 95% range. Chronological training subsets from the archive; same held-out test at every point, not historical scores.':'Waiting for the next model evaluation. The curve will use increasing training subsets and one fixed test set.';
 }
 
 $('typingUpdateTest').onclick=async()=>{try{$('typingUpdateTest').disabled=true;state.typing=await api('typing/update_test',{});renderTyping()}catch(e){toast(e.message)}finally{if(!state?.typing?.fitting)$('typingUpdateTest').disabled=false}};
@@ -209,13 +231,14 @@ function dismissWritingStopNotice(){
  $('writingStoppedNotice')?.remove();
  if(window.museNative)api('writing/attention',{clear:true}).catch(()=>{});
 }
-function notifyWritingStopped(reason,id,serviceFailure=false){
+function notifyWritingStopped(reason,id,serviceFailure=false,words){
  const key=(id||'')+':'+reason;if(key===writingStopNoticeKey)return;writingStopNoticeKey=key;
  $('writingStoppedNotice')?.remove();
  const notice=document.createElement('div');notice.id='writingStoppedNotice';notice.setAttribute('role','alert');
  const message=document.createElement('div'),title=document.createElement('strong'),detail=document.createElement('p');
  title.textContent=serviceFailure?'Writing recording interrupted':'Writing recording stopped';
  detail.textContent=serviceFailure?'The local service stopped. Reopen Bandstand; the latest recording may be incomplete.':reason+'. Recorded data were saved locally.';
+ if(!serviceFailure&&words===0)detail.textContent=reason+'. Session saved with no complete words. Use the pencil to start again.';
  message.append(title,detail);const close=document.createElement('button');close.textContent='Dismiss';close.onclick=dismissWritingStopNotice;notice.append(message,close);document.body.append(notice);
  setTimeout(()=>{
   if(!notice.isConnected)return;

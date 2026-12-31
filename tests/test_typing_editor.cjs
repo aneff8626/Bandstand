@@ -39,3 +39,18 @@ const editor=el('writingEditor');function input(type,data,next){editor.selection
  console.log('Explicit-start, blank editor, duplicate-click and native rollback checks passed');
  console.log('Editor onset, typo/backspace correction, word commit and paste exclusion checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Verify the in-session fallback saves before switching, with no automatic retry
+// of cross-app input. Exercise the actual button callback.
+(async()=>{
+ const actions=[];
+ const scope=vm.createContext({state:{typing:{running:true,session:{capture:'system'}}},typingStarting:false,typingStopping:false,
+   personalButton:(title,onclick)=>({title,onclick}),toast:e=>{throw Error(e)},
+   stopTyping:async()=>{actions.push('save');scope.state.typing.running=false},startWriting:async mode=>actions.push(mode)});
+ const src=fs.readFileSync(require('path').join(__dirname,'../web/writing-semantics.js'),'utf8');
+ const btn=vm.runInContext(src.slice(src.indexOf('const useEditor='),src.indexOf('metrics.after(captureNote'))+';useEditor',scope);
+ assert.deepEqual(actions,[]);await Promise.all([btn.onclick(),btn.onclick()]);
+ assert.deepEqual(actions,['save','editor']);assert.equal(btn.disabled,false);
+ scope.state.typing.running=true;scope.stopTyping=async()=>actions.push('stop pending');
+ await btn.onclick();assert.deepEqual(actions,['save','editor','stop pending']);
+})().catch(e=>{console.error(e);process.exitCode=1});

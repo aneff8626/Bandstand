@@ -51,6 +51,8 @@ final class TypingMonitor {
         let menu=NSMenu();let label=NSMenuItem(title:"Typing capture is ON · local only",action:nil,keyEquivalent:"");label.isEnabled=false;menu.addItem(label)
         let stop=NSMenuItem(title:"Stop typing capture & save",action:#selector(stopFromMenu),keyEquivalent:"");stop.target=self;menu.addItem(stop);statusItem?.menu=menu
         timer=Timer.scheduledTimer(withTimeInterval:0.5,repeats:true){[weak self] _ in self?.checkContext()}
+        // Each new session needs an initial status even with unchanged focus.
+        lastReason=""
         checkContext();return permissions()
     }
     @objc func stopFromMenu(){stop();stopped()}

@@ -20,6 +20,9 @@ def connect(root):
  CREATE TABLE IF NOT EXISTS words(session TEXT,id TEXT,onset REAL,body TEXT,PRIMARY KEY(session,id));
  CREATE TABLE IF NOT EXISTS embeddings(key TEXT PRIMARY KEY,vector BLOB);
  CREATE TABLE IF NOT EXISTS examples(id TEXT PRIMARY KEY,session TEXT,onset REAL,end REAL,text TEXT,previous TEXT,x BLOB,q BLOB,y BLOB,h BLOB);
+ CREATE TABLE IF NOT EXISTS writing_inputs(id TEXT,kind TEXT,value BLOB,PRIMARY KEY(id,kind));
+ CREATE TRIGGER IF NOT EXISTS clear_writing_inputs AFTER DELETE ON examples
+ BEGIN DELETE FROM writing_inputs WHERE id=old.id; END;
  CREATE INDEX IF NOT EXISTS examples_time ON examples(onset);
  ''')
  schema=db.execute("SELECT value FROM metadata WHERE key='schema'").fetchone()
@@ -96,6 +99,8 @@ def index_archive(root,db,encoder=encode):
    ys=vectors(db,[r['text'] for r,x,q in batch],encoder);hs=vectors(db,[r['previous'] or ' ' for r,x,q in batch],encoder)
    for (r,x,q),y,h in zip(batch,ys,hs):
     ident=hashlib.sha256(json.dumps([session,r['onset'],r['text']]).encode()).hexdigest()
+    for kind,value in r.get('sensors',{}).items():
+     db.execute('INSERT OR REPLACE INTO writing_inputs VALUES (?,?,?)',(ident,kind,blob(value)))
     db.execute('INSERT OR REPLACE INTO examples VALUES (?,?,?,?,?,?,?,?,?,?)',(ident,session,r['onset'],r['end'],r['text'],r['previous'],blob(x),blob(q),y,h))
    batch.clear();db.commit();memory_check()
   rows=(json.loads(row[0]) for row in db.execute('SELECT body FROM words WHERE session=? ORDER BY onset,id',(session,)))
@@ -103,7 +108,11 @@ def index_archive(root,db,encoder=encode):
    try:
     context=(root/r['context_file']).resolve()
     if not context.is_relative_to(root.resolve()):raise ValueError('Context outside private archive')
-    with np.load(context,allow_pickle=False) as z:x,q=eeg_summary(z['sequence'],z['quality'],z['positions'])
+    with np.load(context,allow_pickle=False) as z:
+     x,q=eeg_summary(z['sequence'],z['quality'],z['positions'])
+     if 'sensors_v1' in z.files and 0<r['onset']-float(z['sensor_available'])<2.5:
+      from writing_sensors import valid_groups
+      r['sensors']=valid_groups(json.loads(str(z['sensors_v1'])))
     if not np.isfinite(x).all() or not np.isfinite(q).all():raise ValueError('Nonfinite context')
    except (OSError,ValueError,KeyError):skipped+=1;continue
    batch.append((r,x,q))
@@ -191,9 +200,15 @@ def fit_cumulative(root,look,encoder=encode):
     if measured:curve.append(dict(training_phrases=used,accuracy=measured['eeg'],correct=measured['correct'],n=measured['n']))
    report['learning_curve']=dict(points=curve,chance=.25,chance_range=scores['chance_range'] if scores else None,method='Cumulative chronological prefixes; same random-block test phrases. Exploratory; repeated checks are not independent confirmation.')
    report.update(four_choice=scores,validation_trials=len(y),validation_sessions=len(set(r[5] for r in rows)),evaluation_training_phrases=train_n,cosine=float((pred*y).sum(1).mean()),text_history_baseline=float((h*y).sum(1).mean()),mask_baseline=float((noise*y).sum(1).mean()),gain=float(((pred*y).sum(1)-np.maximum.reduce([(typical*y).sum(1),(h*y).sum(1),(noise*y).sum(1)])).mean()),reason='Exploratory random-time-block test with EEG-overlap gaps. The live model uses all data; test scores come from a separate model that excludes held-out blocks.')
-  model,trained=cumulative_ridge(db)
+  from writing_fusion import forward
+  report['forward'],sensor_fits,eligible=forward(db,root)
+  # Do not use archived post-onset examples to train the live phrase predictor.
+  if db.execute('SELECT count(*) FROM examples WHERE '+eligible).fetchone()[0]<8:
+   report.update(invalidate_model=True,reason='Collect more pre-typing phrases.')
+   return None,report
+  model,trained=cumulative_ridge(db,eligible)
   bank=db.execute('SELECT text,y FROM examples ORDER BY onset DESC,id DESC LIMIT 256').fetchall()[::-1]
-  target=save_model(root,model,np.array([array(r[1]) for r in bank]),[r[0] for r in bank],look,False)
+  target=save_model(root,model,np.array([array(r[1]) for r in bank]),[r[0] for r in bank],look,False,sensor_fits)
   report.update(training_phrases=trained,retrieval_library_phrases=len(bank),evaluated_at=time.time(),peak_worker_MB=memory_check()/1e6)
   # This contract is local metadata, not an uploadable contribution.
   contract=dict(schema_version=1,feature_schema=SCHEMA,model_family='standardized-clipped-ridge-v1',participant_scope='one local data directory',local_profile=db.execute("SELECT value FROM metadata WHERE key='local_profile'").fetchone()[0],training_phrases=trained,shared_training_enabled=False,reason='Requires fixed shared normalization, compatible global model, consent and secure aggregation; local checkpoints include private text and must never be uploaded.')

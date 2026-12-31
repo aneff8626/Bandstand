@@ -21,3 +21,5 @@ assert(latest.classList.has('notice-fading'));
 assert.equal(timers[0].ms,350);timers.shift().fn();
 assert.equal(nodes.has('writingStoppedNotice'),false);assert.equal(nativeClears,2);
 console.log('Signal-loss preserves recording, one notice per stop, native badge dismissal, and service-failure copy passed.');
+ctx.notifyWritingStopped('Left the Run tab','empty',false,0);
+assert.match(nodes.get('writingStoppedNotice').children[0].children[1].textContent,/no complete words/);

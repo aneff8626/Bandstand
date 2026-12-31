@@ -76,7 +76,7 @@ def cue_plan(action,onset,guided=False):
 class DeveloperCapture:
  def __init__(self,root,data_dir=None):
   self.root=(Path(data_dir) if data_dir is not None else Path(root)/'data')/'developer';self.current=None;self.rows=[];self.motion=[];self.last=None
- def start(self,action,source,running=False,metadata=None,guided=False,reading_seconds=0,annotation_profile=None):
+ def start(self,action,source,running=False,metadata=None,guided=False,reading_seconds=0,annotation_profile=None,athena=False):
   if running:raise ValueError('Finish the experiment before developer calibration.')
   if self.current:raise ValueError('A calibration example is already recording.')
   if source!='live':raise ValueError('Developer calibration requires live headset data.')
@@ -95,8 +95,8 @@ class DeveloperCapture:
    delay=float(reading_seconds)
    if not np.isfinite(delay):raise ValueError('Invalid reading duration')
    delay=max(6,min(30,delay))
-  start=time.time();self.rows=[];self.motion=[];self.annotation_profile=annotation_profile
-  self.current=dict(id=time.strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6],action=action,source=source,started=start,action_onset=start+8,ends=start+28,instruction=ACTIONS[action])
+  start=time.time();self.rows=[];self.preview_notched=[];self.motion=[];self.annotation_profile=annotation_profile
+  self.current=dict(id=time.strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6],action=action,source=source,athena=athena,started=start,action_onset=start+8,ends=start+28,instruction=ACTIONS[action])
   if action=='free_recording':self.current.update(action_onset=start,ends=start+600)
   if guided in ('identification-v4','identification-v6'):self.current['action_onset']=start+4
   if guided=='identification-v5':
@@ -116,23 +116,26 @@ class DeveloperCapture:
   if not any(v['index']==i for v in c['displayed_cues']):
    c['displayed_cues'].append(dict(index=i,displayed_at=float(body['displayed_at']),received_at=time.time(),planned_at=c['cues'][i]['onset'],label=c['cues'][i]['label'],speech_prompt=body.get('speech_prompt') if body.get('speech_prompt') in ('requested','unavailable') else None))
   return {'ok':True}
- def add(self,times,raw,filtered):
+ def add(self,times,raw,filtered,notched=None):
   if not self.current:return
-  for t,r,f in zip(times,raw,filtered):
-   if self.current['started']<=t<=self.current['ends']:self.rows.append([float(t),*r,*f])
+  for i,(t,r,f) in enumerate(zip(times,raw,filtered)):
+   if self.current['started']<=t<=self.current['ends']:
+    self.rows.append([float(t),*r,*f])
+    # Reuse the headset notch without filtering the entire session on each redraw.
+    if notched is not None:self.preview_notched.append(notched[i].tolist())
  def add_motion(self,body):
   if self.current:self.motion.append(body)
  def status(self):
   if self.current and time.time()>=self.current['ends']:self.finish()
   c=self.current
   return dict(recording=bool(c),capture=c,phase=('rest' if time.time()<c['action_onset'] else 'action') if c else None,remaining=max(0, (c['action_onset'] if time.time()<c['action_onset'] else c['ends'])-time.time()) if c else 0,last=self.last)
- def live_results(self,identifier,selection=None):
+ def live_results(self,identifier,selection=None,notch=True):
   from artifact_preview import preview_artifact
   c=self.current or self.last
   if not c or c['id']!=identifier:return None
-  key=(identifier,len(self.rows)//(2*FS),self.current is None,selection)
+  key=(identifier,len(self.rows)//(2*FS),self.current is None,selection,notch)
   if getattr(self,'_live_result_key',None)==key:return self._live_result_cache
-  result=preview_artifact(c,self.rows,selection)
+  result=preview_artifact(c,self.rows,selection,notch=notch,notched=self.preview_notched)
   self._live_result_key=key;self._live_result_cache=result
   return result
  def finish(self,cancel=False):
@@ -154,8 +157,26 @@ class DeveloperCapture:
   from live_artifacts import detect_events
   summary['annotation_model']='personalized' if getattr(self,'annotation_profile',None) else 'default'
   summary['artifact_annotations']=[]
-  for start in range(0,len(x)-FS//2+1,FS//2):
-   block=x[start:start+FS//2]; summary['artifact_annotations'].extend(detect_events(block[:,1:5],block[:,0],profile=getattr(self,'annotation_profile',None)))
+  from artifact_personalization import motion_lookup
+  eyes=c['action']=='eyes' or c['action'].startswith('look_')
+  athena=c.get('athena',False)
+  motion=motion_lookup(self.motion)
+  recent={}
+  # Short transitions often straddle disjoint half-second blocks. Match
+  # live refresh spacing for eye tasks, merging overlapping detections.
+  for start in range(0,len(x)-FS//2+1,FS//16 if eyes else FS//2):
+   block=x[start:start+FS//2]
+   events=detect_events(block[:,1:5],block[:,0],{'clip':724.9 if athena else 995.},
+                        profile=self.annotation_profile,motion=motion(block[-1,0]),athena=athena)
+   for e in events:
+    key=e['label'],tuple(e['channels'])
+    old=recent.get(key)
+    if eyes and old and e['onset']<=old['offset']+.08:
+     old['offset']=max(old['offset'],e['offset'])
+     old['onset']=min(old['onset'],e['onset'])
+    else:
+     summary['artifact_annotations'].append(e)
+     recent[key]=e
   dest=self.root/c['id'];np.savez_compressed(str(dest)+'.npz',times=x[:,0],raw=x[:,1:5],filtered=x[:,5:9])
   Path(str(dest)+'.motion.json').write_text(json.dumps(self.motion))
   Path(str(dest)+'.json').write_text(json.dumps(summary,indent=2,allow_nan=False))

@@ -3,6 +3,7 @@ from preview_storage import preview_root,recording_directory
 import csv, io, json, math, os, random, subprocess, threading, time, uuid, zipfile
 from pathlib import Path
 from collections import deque, Counter
+from itertools import islice
 import numpy as np
 from tf_analysis import channel_windows,summarize_tf
 from analysis import FS, CHANNELS, DEFAULT_THRESHOLDS, ERP_THRESHOLDS, Filters, artifacts, compare, summarize, bandpower, band_weights, time_frequency, behavior_summary
@@ -91,10 +92,14 @@ class Engine:
         self.lock=threading.RLock(); self.raw=deque(maxlen=FS*90); self.filtered=deque(maxlen=FS*90); self.times=deque(maxlen=FS*90)
         self.filters=Filters(); self.notch=Filters(notch_only=True); self.spectral=deque(maxlen=FS*90); self.source='live'; self.status={'state':'starting','message':'Checking existing Bluetooth authorization'}
         self.session=None; self.events=[]; self.trials=[]; self.pending=[]; self.notifications=deque(maxlen=20)
-        self.motion_samples={k:deque(maxlen=52*8) for k in ('acc','gyro')}; self.last_quality=0; self.quality=[]; self.band=None; self.signal_count=0; self.bridge=None; self.bridge_enabled=threading.Event(); self.bridge_enabled.set()
-        self.assembler=PacketAssembler(self.ingest); self.last_notify=0; self.demo_time=None; self.rng=np.random.default_rng(472)
+        self.motion_samples={k:deque(maxlen=4096) for k in ('acc','gyro')}; self.last_quality=0; self.quality=[]; self.band=None; self.signal_count=0; self.bridge=None; self.bridge_enabled=threading.Event(); self.bridge_enabled.set()
+        self.demo_optics=None
+        self.athena=None; self.assembler=PacketAssembler(self.ingest); self.last_notify=0; self.demo_time=None; self.rng=np.random.default_rng(472)
         self.cache_revision=None; self.cache_analysis={}; self.revision=0
         self.artifact_regions=deque(maxlen=200); self.open_artifact_regions={}; self.artifact_region_time=None
+        # Share mutable event bounds with the 10 s annotation view, but
+        # retain them for the longest selectable live PSD window.
+        self.spectrum_regions=deque()
         self.annotation_log_state={}; self.annotation_next_id=1
         (DATA_ROOT).mkdir(exist_ok=True)
         from developer_capture import DeveloperCapture
@@ -158,6 +163,8 @@ class Engine:
                                     self.typing.signal_interrupted('Headset reconnecting')
                                     if self.session and self.session['running']: self.stop('headset reconnected; start a new session')
                                     self.assembler=PacketAssembler(self.ingest); self.filters=Filters(); self.notch=Filters(notch_only=True)
+                                    self.spectrum_regions.clear(); self._spectrum_cache=None
+                                    self.artifact_regions.clear(); self.open_artifact_regions.clear(); self.artifact_region_time=None
                                     self.times.clear(); self.raw.clear(); self.filtered.clear(); self.spectral.clear()
                                 self.live_status=p
                                 if self.source=='live': self.status=p
@@ -201,14 +208,19 @@ class Engine:
             if self.developer.current: raise ValueError('Finish developer calibration before changing source.')
             if self.session and self.session['running']: raise ValueError('End the current session before changing source')
             if source=='simulation' and hasattr(self,'windows_bluetooth'):self.windows_bluetooth.disconnect()
-            self.source=source; self.battery=None; self.artifact_regions.clear(); self.open_artifact_regions.clear(); self.artifact_region_time=None; [v.clear() for v in self.motion_samples.values()]; self.times.clear(); self.raw.clear(); self.filtered.clear(); self.filters=Filters(); self.notch=Filters(notch_only=True); self.spectral.clear(); self.quality=[]; self.band=None
+            self.spectrum_regions.clear(); self._spectrum_cache=None
+            self.demo_optics=None
+            self.source=source; self.athena=None; self.battery=None; self.artifact_regions.clear(); self.open_artifact_regions.clear(); self.artifact_region_time=None; [v.clear() for v in self.motion_samples.values()]; self.times.clear(); self.raw.clear(); self.filtered.clear(); self.filters=Filters(); self.notch=Filters(notch_only=True); self.spectral.clear(); self.quality=[]; self.band=None
             self.assembler=PacketAssembler(self.ingest)
             self.status={'state':'simulation','message':'SIMULATED EEG • No headset data'} if source=='simulation' else getattr(self,'live_status',{'state':'waiting','message':'Waiting for Muse'})
     def ingest(self,ts,values):
         with self.lock:
             self.personal.record_raw(ts,values)
-            filtered=self.filters.process(values); self.developer.add(ts,values,filtered); notched=self.notch.process(values); self.spectral.extend(notched.tolist())
+            filtered=self.filters.process(values); notched=self.notch.process(values); self.spectral.extend(notched.tolist())
+            self.developer.add(ts,values,filtered,notched=notched)
             self.typing.ingest(ts,values,filtered)
+            if self.typing.running and self.source=='live' and not self.typing.signal_paused:
+                self.typing.sensors.tick(self.motion_samples,self.athena)
             self.times.extend(ts.tolist()); self.raw.extend(values.tolist()); self.filtered.extend(filtered.tolist()); self.signal_count+=len(ts)
             if self.session and self.session['running']:
                 for t,r,f in zip(ts,values,filtered): self.writer.writerow([t,*r,*f,self.source])
@@ -555,17 +567,29 @@ class Engine:
             (self.session_directory()/'analysis.json').write_text(dumps(self.analysis()))
             return self.session
     def ingest_motion(self, body):
-        self.developer.add_motion(body)
         sensor=body.get('sensor')
         if sensor not in self.motion_samples or self.source!='live': return
         values=np.asarray(body.get('values'),float)
         if values.shape!=(3,3) or not np.isfinite(values).all(): return
         received=float(body['received'])
-        for i,row in enumerate(values): self.motion_samples[sensor].append((received-(2-i)/52,row.tolist()))
-    def motion_state(self):
-        now=time.time(); result={}
+        end=float(body.get('sample_end',received))
+        if not math.isfinite(end) or not math.isfinite(received): return
+        # Retain the longest spectrum window plus a second of packet jitter.
+        history=self.motion_samples[sensor]
+        if 'sample_end' not in body and history:
+            # Legacy packets have no sequence number. Limit arrival jitter,
+            # reanchoring after a gap rather than extrapolating through it.
+            expected=history[-1][0]+3/52
+            if abs(received-expected)<.045:
+                end=expected+max(-.002,min(.002,.05*(received-expected)))
+        self.developer.add_motion(dict(body,sample_end=end))
+        while history and history[0][0]<end-31:
+            history.popleft()
+        for i,row in enumerate(values): history.append((end-(2-i)/52,row.tolist()))
+    def motion_state(self,at=None):
+        now=time.time() if at is None else at; result={}
         for sensor,rows in self.motion_samples.items():
-            recent=[v for t,v in rows if now-t<.5] if self.source=='live' else []
+            recent=[v for t,v in rows if 0<=now-t<.5] if self.source=='live' else []
             if len(recent)<6: result[sensor]=None; continue
             x=np.asarray(recent)
             result[sensor]=float(np.sqrt(np.mean(np.sum((x-x.mean(0) if sensor=='acc' else x)**2,axis=1))))
@@ -573,31 +597,76 @@ class Engine:
         result['moving']=(result['acc'] is not None and result['acc']>.035) or (result['gyro'] is not None and result['gyro']>8)
         return result
     def live_artifact_events(self):
-        from live_artifacts import detect_events
+        from live_artifacts import detect_events, separate_mains
         if not self.times or time.time()-self.times[-1]>.75 or len(self.raw)<FS//2: return []
-        th=self.session['thresholds'] if self.session else DEFAULT_THRESHOLDS
-        return detect_events(np.asarray(list(self.raw)[-FS//2:]),np.asarray(list(self.times)[-FS//2:]),th,profile=self.artifact_profile if self.source=='live' else None,motion=self.motion_state())
+        th=self.session['thresholds'] if self.session and self.session.get('running') else DEFAULT_THRESHOLDS
+        # Athena's 14-bit input saturates at approximately +/-725 microvolts.
+        if self.athena is not None:
+            th={**th,'clip':min(th.get('clip',995),724.9)}
+        athena=self.athena is not None
+        n=FS//2
+        samples=np.asarray(list(self.raw)[-FS:])
+        times=np.asarray(list(self.times)[-FS:])
+        raw=samples[-n:]
+        motion=self.motion_state(times[-1])
+        profile=self.artifact_profile if self.source=='live' else None
+        events=detect_events(raw,times[-n:],th,profile=profile,motion=motion,athena=athena)
+        # Short eye movements may fall between display refreshes. Check
+        # skipped windows at 1/16 s steps, bounded to the last half second.
+        # Only recover ocular annotations, never extend a previous noise flag.
+        if self.artifact_region_time is not None:
+            for end in range(len(times)-FS//16,n-1,-FS//16):
+                if times[end-1]<=self.artifact_region_time:break
+                prior=detect_events(samples[end-n:end],times[end-n:end],th,profile=profile,motion=self.motion_state(times[end-1]),athena=athena)
+                for event in prior:
+                    if event['kind']!='ocular' or 'unresolved' in event['label']:continue
+                    if not any(e['label']==event['label'] and e['onset']<=event['offset']+.08
+                               and e['offset']>=event['onset']-.08 for e in events):
+                        events.insert(0,event)
+        if not events or len(self.spectral)!=len(self.raw):return events
+        return separate_mains(events,raw,np.asarray(list(self.spectral)[-FS//2:]),th)
     def live_artifacts(self):
         return list(dict.fromkeys(e['label'] for e in self.live_artifact_events()))
     def contact_state(self):
         if not self.times or time.time()-self.times[-1]>2 or len(self.raw)<FS:
             return [{'channel':c,'state':'No signal','p2p':None,'level':'red'} for c in CHANNELS]
         x=np.asarray(list(self.raw)[-FS:]); result=[]
+        times=np.asarray(list(self.times)[-FS:])
+        # The card spans a full second. Keep a recognized blink associated
+        # with its samples after it leaves the shorter detection window.
+        recent=[r for r in self.artifact_regions if r['offset']>=times[0] and r['onset']<=times[-1]]
+        limit=724.9 if self.athena is not None else 995
         for i,c in enumerate(CHANNELS):
             v=x[:,i]; p2p=float(np.ptp(v)) if np.isfinite(v).all() else None
-            status='Signal available'
-            if p2p is None: status='Data missing'
-            elif np.max(np.abs(v))>=995: status='Clipping · check fit'
-            elif np.std(v)<.5: status='Flat · check contact'
-            elif p2p>150: status='Noisy · check fit'
-            level='red' if status.startswith(('Data missing','Clipping','Flat')) else 'yellow' if status.startswith('Noisy') else 'green'
-            result.append({'channel':c,'state':status,'p2p':p2p,'level':level})
+            status,level='Signal available','green'
+            clip_masked=False
+            clipped=np.abs(v)>=limit
+            if p2p is None: status,level='Data missing','red'
+            elif not clipped.any() and np.std(v)<.5: status,level='Electrode contact','red'
+            elif clipped.any() or p2p>150:
+                # Compare causes only at the excursion, never across electrodes.
+                at=times[clipped] if clipped.any() else times[[np.argmax(np.abs(v-np.median(v)))]]
+                matching=[r for r in recent if c in r['channels'] and r['onset']<=at[0] and r['offset']>=at[-1]]
+                # Contact describes raw EEG. Only the spectrum can disregard
+                # clipping, and only when its mask covers the entire excursion.
+                clip_masked=bool(clipped.any() and any(not r.get('mains_only') for r in matching))
+                if any(r['label'] in ('probable blink','Blink') for r in matching):
+                    status='Probable blink'
+                elif any(r['kind']=='ocular' for r in matching):
+                    status='Eye movement'
+                elif any(r['label'] in ('Muscle tension','Muscle activity','Jaw clench / facial tension','Smile / facial tension') for r in matching):
+                    status='Muscle'
+                else:
+                    status='?'
+                level='red' if clipped.any() else 'yellow'
+            result.append({'channel':c,'state':status,'p2p':p2p,'level':level,'clip_masked':clip_masked})
         return result
     def update_artifact_regions(self, events):
         if not self.times:return
         end=float(self.times[-1])
         if self.artifact_region_time is not None and end<self.artifact_region_time:
             self.artifact_regions.clear(); self.open_artifact_regions.clear()
+            self.spectrum_regions.clear(); self._spectrum_cache=None
         for r in self.artifact_regions:r['active']=False
         for event in events:
             if isinstance(event,str): event=dict(label=event,channels=CHANNELS[:],kind='ocular',onset=max(float(self.times[0]),end-.5),offset=end)
@@ -605,13 +674,19 @@ class Engine:
             region=self.open_artifact_regions.get(key)
             if region is not None and event['onset']<=region['offset']+.08:
                 region['offset']=max(region['offset'],event['offset']); region['active']=True
+                if event.get('clipped_channels'):
+                    region['clipped_channels']=list(dict.fromkeys(region.get('clipped_channels',[])+event['clipped_channels']))
             else:
                 region={**event,'active':True,'id':self.annotation_next_id}; self.annotation_next_id+=1; self.artifact_regions.append(region); self.open_artifact_regions[key]=region
+                if not region.get('mains_only'):
+                    self.spectrum_regions.append(region)
+        # Some events can outlast others that started later.
+        self.spectrum_regions=deque(r for r in self.spectrum_regions if r['offset']>=end-30)
         if self.session and self.session.get('running'):
             updates=[]
             for r in self.artifact_regions:
                 key=(r['onset'],r['label'],tuple(r['channels']))
-                signature=(r['offset'],r['active'])
+                signature=(r['offset'],r['active'],tuple(r.get('clipped_channels',())))
                 if self.annotation_log_state.get(key)!=signature:
                     updates.append(r.copy());self.annotation_log_state[key]=signature
             if updates:
@@ -620,14 +695,43 @@ class Engine:
         self.artifact_region_time=end
         while self.artifact_regions and self.artifact_regions[0]['offset']<end-10:self.artifact_regions.popleft()
         self.open_artifact_regions={k:v for k,v in self.open_artifact_regions.items() if v['offset']>=end-1}
-    def live_spectra(self, stale):
+    def optical_preview(self, path, body):
+        from athena import SyntheticOptics, optical_spectrum
+        from athena_optics import PreviewOpticalMonitor
+        with self.lock:
+            now=time.time()
+            if body.get('source',self.source)!=self.source:
+                return [] if path=='optics/display' else None
+            stream=self.athena if self.source=='live' else None
+            if self.source=='simulation':
+                if self.demo_optics is None:self.demo_optics=SyntheticOptics()
+                stream=self.demo_optics
+                stream.advance(now)
+            if path=='optics/display':
+                return stream.view(now,body.get('after')) if stream else []
+            if not stream:return None
+            rows=list(stream.optics)
+            motion=list(stream.motion_times)
+            if stream.monitor is None:stream.monitor=PreviewOpticalMonitor()
+            monitor=stream.monitor
+        seconds=body.get('spectrum_seconds',8)
+        if path=='optics/spectrum':
+            return optical_spectrum(rows,now,body.get('limit',3),seconds=seconds)
+        return monitor.read(rows,now,motion,body.get('stage'),body.get('limit'),reset=body.get('reset') is True,seconds=seconds)
+
+    def live_spectra(self, stale, contact=None):
         if stale: return {}
         stamp=self.times[-1]
         cached=getattr(self,'_spectrum_cache',None)
         if cached and 0<=stamp-cached[0]<.25: return cached[1]
         from live_spectrum import monitor_spectra
-        result=monitor_spectra(list(self.times)[-FS*30:],list(self.spectral)[-FS*30:],list(self.raw)[-FS*30:])
-        self._spectrum_cache=(stamp,result)
+        result=monitor_spectra(list(self.times)[-FS*30:],list(self.spectral)[-FS*30:],list(self.raw)[-FS*30:],
+                               regions=self.spectrum_regions,channel_names=CHANNELS)
+        # The live contact card updates faster than Welch. Freeze the matching
+        # quality metadata with the bins, including offsets of still-open events.
+        context=dict(end=stamp, contact=self.contact_state() if contact is None else contact,
+                     quality=self.quality, artifact_regions=[r.copy() for r in self.artifact_regions])
+        self._spectrum_cache=(stamp,result,context)
         return result
     def ingest_battery(self,body):
         value=body.get('percent')
@@ -637,14 +741,55 @@ class Engine:
         if self.source!='live' or not self.battery or time.time()-self.battery['received']>120:return None
         if not self.times or time.time()-self.times[-1]>2:return None
         return self.battery.copy()
-    def snapshot(self):
+    def display_samples(self, after=None):
+        """Display only. Allow half a second beyond the visible eight seconds.
+        A cursor must identify an actual sample or we return a fresh window.
+        """
+        count = 0
+        matched = None
+        for stamp in islice(reversed(self.times), FS*8+FS//2):
+            if isinstance(after,(int,float)) and abs(after-stamp)<1e-6:
+                matched = stamp
+                break
+            count += 1
+        def tail(series):
+            return list(islice(reversed(series),count))[::-1]
+        result = dict(times=tail(self.times), values=tail(self.raw), notched=tail(self.spectral))
+        if matched is not None:
+            result['after'] = matched
+        return result
+
+    def snapshot(self, preview=None):
         with self.lock:
             stale=not self.times or time.time()-self.times[-1]>2
             if stale and self.typing.running:self.typing.signal_interrupted()
             current_events=self.live_artifact_events()
             current_artifacts=list(dict.fromkeys(e['label']+('*' if e.get('uncertain',True) else '') for e in current_events))
             self.update_artifact_regions(current_events)
-            return clean(dict(battery=self.battery_state(),typing=self.typing.status(),developer=self.developer.status(),source=self.source,status=self.status,stale=stale,live_artifacts=current_artifacts,artifact_regions=list(self.artifact_regions),motion=self.motion_state(),motion_trace={k:list(v) for k,v in self.motion_samples.items()},live_spectra=self.live_spectra(stale),contact=self.contact_state(),quality=[] if stale else self.quality,band=None if stale else self.band,trace=dict(times=list(self.times)[-FS*8::2],values=list(self.filtered)[-FS*8::2]),display_trace=dict(times=list(self.times)[-FS*8:],values=list(self.raw)[-FS*8:],notched=list(self.spectral)[-FS*8:]),session=self.session,analysis=self.analysis(),notifications=list(self.notifications),packet_loss=self.assembler.missing))
+            # Only the Headset screen opts into incremental transport. Other
+            # clients and activities still receive self-contained snapshots.
+            compact = isinstance(preview,dict)
+            options = preview if compact else {}
+            # Only the time-series preview crosses the bridge. Keep its payload short.
+            motion = {k:[r for r in v if r[0]>=v[-1][0]-9] for k,v in self.motion_samples.items()} if options.get('motion',True) else {}
+            motion_power = {}
+            if not stale and options.get('motion_spectrum'):
+                from live_spectrum import motion_spectra
+                motion_power = motion_spectra(self.motion_samples,time.time(),options.get('spectrum_seconds',8))
+            contact=self.contact_state()
+            spectra = self.live_spectra(stale,contact) if options.get('spectrum',True) else {}
+            n = FS*(2 if compact else 8)
+            trace = dict(times=list(islice(reversed(self.times),n))[::-1][::2],
+                         values=list(islice(reversed(self.filtered),n))[::-1][::2])
+            return clean(dict(
+                athena=self.athena.summary(time.time()) if self.source=='live' and self.athena else None,
+                battery=self.battery_state(),typing=self.typing.status(),developer=self.developer.status(),
+                source=self.source,status=self.status,stale=stale,live_artifacts=current_artifacts,
+                artifact_regions=list(self.artifact_regions),motion=self.motion_state(),motion_trace=motion,motion_spectra=motion_power,
+                live_spectra=spectra,spectrum_quality=self._spectrum_cache[2] if spectra else None,
+                contact=contact,quality=[] if stale else self.quality,
+                band=None if stale else self.band,trace=trace,display_trace=self.display_samples(options.get('after')),
+                session=self.session,analysis=self.analysis(),notifications=list(self.notifications),packet_loss=self.assembler.missing))
     def result_band(self,ident,low,high):
         band=[float(low),float(high)]
         if not all(math.isfinite(v) for v in band) or not 2<=band[0]<=band[1]<=40:raise ValueError('Choose 2 ≤ low ≤ high ≤ 40 Hz')
